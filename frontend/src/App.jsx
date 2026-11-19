@@ -18,6 +18,14 @@ import { getErrorMessage } from './api/errorMessage';
 import { assetApi } from './api/assetApi';
 import { COLORS, INITIAL_CATEGORIES, APP_PASSWORD } from './constants/assetConstants';
 
+const LOGIN_SESSION_KEY = 'money-di-tab-unlocked-v1';
+
+// This remembers the existing screen lock only; it is not API authentication.
+const readLoginSession = () => {
+  try { return sessionStorage.getItem(LOGIN_SESSION_KEY) === 'true'; }
+  catch { return false; }
+};
+
 const App = () => {
   const {
     assets,
@@ -54,7 +62,7 @@ const App = () => {
   const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'thoughts' | 'spending' | 'points'
 
   // Authentication state
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(readLoginSession);
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState(false);
 
@@ -181,12 +189,28 @@ const App = () => {
   const handleLogin = (e) => {
     e.preventDefault();
     if (passwordInput === APP_PASSWORD) {
+      try { sessionStorage.setItem(LOGIN_SESSION_KEY, 'true'); }
+      catch { /* Storage may be blocked; login still works for this page load. */ }
+      setPasswordInput('');
       setIsAuthenticated(true);
       setLoginError(false);
     } else {
       setLoginError(true);
       setPasswordInput('');
     }
+  };
+
+  const handleLogout = () => {
+    try { sessionStorage.removeItem(LOGIN_SESSION_KEY); }
+    catch { /* Keep the current page locked even if storage is unavailable. */ }
+    setIsAuthenticated(false);
+    setPasswordInput('');
+    setLoginError(false);
+    setForm(emptyAssetForm());
+    setNotice(null);
+    setSearch('');
+    setActiveTab('dashboard');
+    window.scrollTo({ top: 0 });
   };
 
   if (!isAuthenticated) {
@@ -215,6 +239,7 @@ const App = () => {
               접속하기
             </button>
           </form>
+          <p className="mt-4 text-xs text-slate-500 leading-relaxed">현재 탭에서는 새로고침해도 접속 상태가 유지됩니다.<br />사용을 마치면 로그아웃해주세요.</p>
         </div>
       </div>
     );
@@ -233,7 +258,10 @@ const App = () => {
               <button key={key} aria-current={activeTab === key ? 'page' : undefined} onClick={() => changeTab(key)} className={activeTab === key ? 'active' : ''}><Icon size={17} />{label}</button>
             ))}
           </div>
-          <span className="connection-status"><span className={`status-dot ${isServerOnline ? 'online' : ''}`} />{isServerOnline ? '서버 연결됨' : '연결 확인 필요'}</span>
+          <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-3">
+            <span className="connection-status"><span className={`status-dot ${isServerOnline ? 'online' : ''}`} />{isServerOnline ? '서버 연결됨' : '연결 확인 필요'}</span>
+            <button type="button" onClick={handleLogout} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"><Lock size={14} aria-hidden="true" />로그아웃</button>
+          </div>
         </div>
       </nav>
       <div id="main-content" tabIndex={-1}>
