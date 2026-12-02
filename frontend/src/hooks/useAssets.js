@@ -8,6 +8,7 @@ export const useAssets = () => {
   const exchange = useExchangeRates();
   const [assets, setAssets] = useState([]);
   const [itemHistory, setItemHistory] = useState([]);
+  const [itemHistoryLastSuccess, setItemHistoryLastSuccess] = useState(null);
   const [itemHistoryError, setItemHistoryError] = useState(false);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -29,7 +30,10 @@ export const useAssets = () => {
       if (!Array.isArray(assetRes.data) || !Array.isArray(historyRes.data)) throw new Error('Invalid asset response');
       setAssets(assetRes.data.map(asset => ({ ...asset, category: asset.category === 'LOAN' ? 'DEBT' : asset.category })));
       setItemHistoryError(!Array.isArray(itemRes?.data));
-      if (Array.isArray(itemRes?.data)) setItemHistory(itemRes.data);
+      if (Array.isArray(itemRes?.data)) {
+        setItemHistory(itemRes.data);
+        setItemHistoryLastSuccess(new Date());
+      }
       setIsServerOnline(true);
       setHistory(historyRes.data.sort((a, b) => new Date(a.recordedDate) - new Date(b.recordedDate)));
     } catch (error) {
@@ -74,6 +78,7 @@ export const useAssets = () => {
     setAssets,
     itemHistory,
     itemHistoryError,
+    itemHistoryLastSuccess,
     history,
     setHistory,
     loading,

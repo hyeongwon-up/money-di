@@ -13,7 +13,7 @@ function TrendTooltip({ active, payload, before }) {
   const point = payload[0].payload;
   return <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-lg text-sm"><p className="text-slate-500">{point.label}</p><strong>{won(point.value)}</strong>{before !== null && <p className={tone(point.value - before)}>기준 대비 {signed(point.value - before)}</p>}</div>;
 }
-export default function AssetTrend({ history, assets, itemHistory, itemHistoryError, fetching, fetchError, onEditHistory, onSelectAsset }) {
+export default function AssetTrend({ history, assets, itemHistory, itemHistoryError, itemHistoryLastSuccess, onRetryItemHistory, fetching, fetchError, onEditHistory, onSelectAsset }) {
   const [days, setDays] = useState(30);
   const [showAll, setShowAll] = useState(false);
   const [filter, setFilter] = useState('all');
@@ -21,7 +21,7 @@ export default function AssetTrend({ history, assets, itemHistory, itemHistoryEr
   const data = useMemo(() => buildTrend(history, assets, itemHistory, days), [history, assets, itemHistory, days]);
   const rows = data.changes.filter(a => filter === 'all' || (filter === 'up' ? a.delta > 0 : filter === 'down' ? a.delta < 0 : a.delta === null));
   const visible = showAll ? rows : rows.slice(0, 5);
-  const missing = itemHistoryError || !data.baseline;
+  const missing = !data.baseline || (itemHistoryError && !itemHistoryLastSuccess);
   const comparisonLabel = data.baseline ? `${data.baseline.recordedDate} 기록 → 현재` : '비교할 과거 기록이 없습니다';
   return <section aria-labelledby="asset-trend-title" className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 space-y-5">
     <div className="flex flex-wrap justify-between gap-4"><div><h3 id="asset-trend-title" className="flex items-center gap-2 text-xl font-bold"><TrendingUp size={21} className="text-blue-600" />순자산 변화 추이</h3><p className="text-sm text-slate-500 mt-2">얼마나 달라졌고, 어떤 자산이 변화를 만들었는지 확인하세요.</p></div><div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl self-start" aria-label="자산 비교 기간">{[[30, '1개월'], [90, '3개월'], [365, '1년'], [0, '전체']].map(([value, label]) => <button key={value} aria-pressed={days === value} onClick={() => { setDays(value); setShowAll(false); }} className={`px-3 py-2 rounded-lg text-sm font-semibold ${days === value ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}>{label}</button>)}</div></div>
@@ -40,7 +40,11 @@ export default function AssetTrend({ history, assets, itemHistory, itemHistoryEr
       </div>
       <div className="grid grid-cols-2 gap-3 text-sm"><p className="bg-slate-50 rounded-xl p-3"><span className="block text-xs text-slate-500 mb-1">기간 내 기록 최고</span><strong>{won(data.high.value)}</strong><span className="block text-xs text-slate-500 mt-1">{data.high.label}</span></p><p className="bg-slate-50 rounded-xl p-3"><span className="block text-xs text-slate-500 mb-1">기간 내 기록 최저</span><strong>{won(data.low.value)}</strong><span className="block text-xs text-slate-500 mt-1">{data.low.label}</span></p></div>
       <div className="border-t border-slate-100 pt-5"><h4 className="font-bold">자산별 변화</h4><p className="text-xs text-slate-500 mt-2">{comparisonLabel} · 현재 보유 자산을 변동액 크기순으로 표시합니다. 부채 감소는 순자산 증가로 표시됩니다.</p>
-        {missing ? <p className="bg-amber-50 text-amber-800 rounded-xl p-4 mt-3 text-sm">{itemHistoryError ? '개별 자산 이력을 불러오지 못했습니다. 서버 연결 또는 백엔드 배포 상태를 확인한 뒤 다시 조회해주세요.' : '비교할 총자산 기록이 쌓이면 개별 자산 변화도 확인할 수 있습니다.'}</p> : <>
+        {itemHistoryError && <div className="bg-amber-50 text-amber-900 rounded-xl p-4 mt-3 text-sm">
+          <p role="status">개별 자산 이력을 불러오지 못했습니다.{itemHistoryLastSuccess && ` 이전 조회 기준: ${itemHistoryLastSuccess.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} (한국 시간)`}</p>
+          <button type="button" className="rounded-lg bg-white font-semibold px-3 py-2 mt-2" disabled={fetching} onClick={onRetryItemHistory}>{fetching ? '불러오는 중…' : '자산 이력 다시 불러오기'}</button>
+        </div>}
+        {missing ? (!itemHistoryError && <p className="text-slate-600 mt-3 text-sm">비교할 총자산 기록이 쌓이면 개별 자산 변화도 확인할 수 있습니다.</p>) : <>
           <div className="flex flex-wrap gap-2 my-4">{[['all', '전체'], ['up', '순자산 증가'], ['down', '순자산 감소'], ['unknown', '비교 기록 없음']].map(([value, label]) => <button key={value} aria-pressed={filter === value} onClick={() => { setFilter(value); setShowAll(false); }} className={`px-3 py-2 text-xs font-semibold rounded-lg ${filter === value ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{label}</button>)}</div>
           <p className="text-xs text-slate-500 mb-3">현재 {assets.length}개 중 {data.coverage}개 비교 가능 · 기준일 이하의 마지막 개별 기록을 사용합니다.</p>
           <div className="space-y-2">{visible.map(asset => <button key={asset.id} onClick={() => onSelectAsset(asset)} className="w-full text-left rounded-xl border border-slate-200 p-3 sm:p-4 hover:bg-blue-50/40 focus-visible:ring-2 focus-visible:ring-blue-600"><div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-sm">{INITIAL_CATEGORIES[asset.category]?.emoji} {asset.name}</span><span className={`font-bold tabular-nums ${tone(asset.delta)}`}>{asset.delta === null ? '비교 기록 없음' : signed(asset.delta)}</span></div><div className="flex flex-wrap justify-between gap-2 mt-2 text-xs text-slate-500"><span>{asset.before === null ? `현재 ${won(asset.after)}` : `${won(asset.before)} → ${won(asset.after)}`}</span><span>{asset.before === null ? '등록·과거 기록 부족' : asset.before < 0 ? '부채 증감 · 변화율 제외' : percent(asset.percent)}</span></div>{asset.baselineDate && <p className="text-xs text-slate-400 mt-1">개별 기준일 {asset.baselineDate} · 선택하면 자산 목록으로 이동</p>}</button>)}</div>

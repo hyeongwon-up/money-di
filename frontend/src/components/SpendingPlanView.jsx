@@ -1,11 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getErrorMessage } from '../api/errorMessage';
-import { daysUntil, filterPlans } from '../utils/spending';
+import { daysUntil, filterPlans, summarizeDuePlans } from '../utils/spending';
 import { spendingApi } from '../api/spendingApi';
 import { Calendar, PlusCircle, Trash2, Edit2, CheckCircle2, Clock } from 'lucide-react';
 
+const emptyPlan = () => ({ title: '', amount: '', dueDate: '', description: '', isPaid: false });
+
 const SpendingPlanView = () => {
     const formRef = useRef(null);
+    const listRef = useRef(null);
+    const openerRef = useRef(null);
+    const addRef = useRef(null);
+    const restoreFocus = useRef(false);
+    const [formSession, setFormSession] = useState(0);
+    const [showForm, setShowForm] = useState(false);
     const pending = useRef(false);
     const [busyId, setBusyId] = useState(null);
     const [statusFilter, setStatusFilter] = useState('unpaid');
@@ -15,7 +23,7 @@ const SpendingPlanView = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [saving, setSaving] = useState(false);
-    const [form, setForm] = useState({ title: '', amount: '', dueDate: '', description: '', isPaid: false });
+    const [form, setForm] = useState(emptyPlan);
     const [editingId, setEditingId] = useState(null);
 
     const fetchPlans = async () => {
@@ -36,6 +44,33 @@ const SpendingPlanView = () => {
         fetchPlans();
     }, []);
 
+    useEffect(() => {
+        if (showForm) {
+            formRef.current?.scrollIntoView({ block: 'start' });
+            formRef.current?.querySelector('input')?.focus({ preventScroll: true });
+        }
+    }, [showForm, formSession]);
+
+    useEffect(() => {
+        if (!showForm && !saving && restoreFocus.current) {
+            restoreFocus.current = false;
+            (openerRef.current?.isConnected ? openerRef.current : addRef.current)?.focus();
+        }
+    }, [showForm, saving]);
+
+    const openForm = trigger => {
+        openerRef.current = trigger;
+        setShowForm(true);
+        setFormSession(previous => previous + 1);
+    };
+
+    const closeForm = () => {
+        setShowForm(false);
+        setEditingId(null);
+        setForm(emptyPlan());
+        restoreFocus.current = true;
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!form.title.trim() || form.amount === '' || !form.dueDate) return;
@@ -51,8 +86,7 @@ const SpendingPlanView = () => {
                 await spendingApi.createPlan(form);
             }
             setNotice(editingId ? '지출 계획을 수정했습니다.' : '지출 계획을 등록했습니다.');
-            setForm({ title: '', amount: '', dueDate: '', description: '', isPaid: false });
-            setEditingId(null);
+            closeForm();
             await fetchPlans();
         } catch (err) {
             console.error(err);
@@ -77,7 +111,7 @@ const SpendingPlanView = () => {
         } finally { pending.current = false; setBusyId(null); }
     };
 
-    const handleEdit = (plan) => {
+    const handleEdit = (plan, trigger) => {
         setEditingId(plan.id);
         setForm({
             title: plan.title,
@@ -86,8 +120,7 @@ const SpendingPlanView = () => {
             description: plan.description || '',
             isPaid: plan.paid
         });
-        formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        formRef.current?.querySelector('input')?.focus({ preventScroll: true });
+        openForm(trigger);
     };
 
     const togglePaid = async (plan) => {
@@ -108,6 +141,7 @@ const SpendingPlanView = () => {
     };
 
     const visiblePlans = filterPlans(plans, statusFilter, query);
+    const { next, overdueCount } = summarizeDuePlans(plans);
 
     const getDDayColor = (days) => {
         if (days < 0) return 'bg-red-50 text-red-700';
@@ -127,42 +161,55 @@ const SpendingPlanView = () => {
     }
 
     return (
-        <div className="max-w-6xl mx-auto space-y-8 pb-32">
+        <div className="max-w-6xl mx-auto space-y-8 pb-10">
             {notice && <div role="status" className="feedback success">{notice}</div>}
             {error && <div role="alert" className="feedback error"><span>{error}</span><button onClick={fetchPlans}>다시 불러오기</button></div>}
-            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-8 rounded-3xl shadow-lg text-white">
+            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-4 sm:p-8 rounded-3xl shadow-lg text-white">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                     <div>
                         <h2 className="text-2xl font-black mb-2 tracking-tight">지출 및 납부 계획</h2>
-                        <p className="font-medium text-emerald-100 opacity-90">보험료, 적금 납부일 등 정기적이거나 예정된 지출을 관리하세요.</p>
+                        <p className="text-sm text-emerald-50">다음 납부일과 아직 납부하지 않은 금액을 확인하세요.</p>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full lg:w-auto">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full lg:w-auto">
                         <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
-                            <p className="text-[10px] font-black uppercase opacity-60 mb-1">총 지출 예정</p>
-                            <p className="text-xl font-black">{error && !plans.length ? '확인 필요' : `₩ ${totalSpending.toLocaleString()}`}</p>
+                            <p className="text-xs font-semibold text-emerald-50 mb-1">전체 등록액</p>
+                            <p className="text-base sm:text-xl font-black tabular-nums break-words">{error && !plans.length ? '확인 필요' : `₩ ${totalSpending.toLocaleString()}`}</p>
                         </div>
                         <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10 text-emerald-300">
-                            <p className="text-[10px] font-black uppercase opacity-60 mb-1 text-white">납부 완료</p>
-                            <p className="text-xl font-black">{error && !plans.length ? '확인 필요' : `₩ ${paidSpending.toLocaleString()}`}</p>
+                            <p className="text-xs font-semibold text-emerald-50 mb-1">납부 완료</p>
+                            <p className="text-base sm:text-xl font-black tabular-nums break-words">{error && !plans.length ? '확인 필요' : `₩ ${paidSpending.toLocaleString()}`}</p>
                         </div>
                         <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10 text-orange-300">
-                            <p className="text-[10px] font-black uppercase opacity-60 mb-1 text-white">미납부액</p>
-                            <p className="text-xl font-black">{error && !plans.length ? '확인 필요' : `₩ ${unpaidSpending.toLocaleString()}`}</p>
+                            <p className="text-xs font-semibold text-emerald-50 mb-1">미납부액</p>
+                            <p className="text-base sm:text-xl font-black tabular-nums break-words">{error && !plans.length ? '확인 필요' : `₩ ${unpaidSpending.toLocaleString()}`}</p>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                <div className="lg:col-span-4">
-                    <div ref={formRef} className="asset-form bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+            <section aria-labelledby="next-payment-title" className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-6">
+                <h3 id="next-payment-title" className="font-bold">다음 납부</h3>
+                <div className="flex flex-wrap items-center justify-between gap-3 mt-2">
+                    {next ? <div className="min-w-0">
+                        <p className="font-semibold break-words">{next.title}</p>
+                        <p className="text-sm text-slate-600 mt-1"><time dateTime={next.dueDate}>{next.dueDate}</time> · ₩ {Number(next.amount).toLocaleString('ko-KR')}</p>
+                    </div> : <p className="text-sm text-slate-600">{error ? '납부 일정을 확인하지 못했습니다.' : '다가오는 납부 일정이 없습니다.'}</p>}
+                    {overdueCount > 0 && <button type="button" className="rounded-lg bg-amber-50 text-amber-900 px-3 py-2 text-sm font-semibold" onClick={() => {
+                        setStatusFilter('overdue');
+                        setQuery('');
+                        listRef.current?.scrollIntoView({ block: 'start' });
+                        listRef.current?.focus({ preventScroll: true });
+                    }}>기한 경과 {overdueCount}건 보기</button>}
+                </div>
+            </section>
+            <div className="space-y-4">
+                {showForm && (
+                    <div ref={formRef} className="asset-form bg-white p-4 sm:p-6 rounded-3xl shadow-sm border border-slate-100">
                         <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
                             {editingId ? <Edit2 className="w-5 h-5 text-orange-500" /> : <PlusCircle className="w-5 h-5 text-emerald-600" />}
                             {editingId ? '지출 계획 수정' : '새 지출 계획 추가'}
                         </h3>
                         <form onSubmit={handleSubmit} className="space-y-4"><fieldset disabled={saving || busyId !== null} className="space-y-4">
-                            {notice && <p className="text-sm text-emerald-700">{notice}</p>}
-                            {error && <p className="text-sm text-red-700">{error}</p>}
                             <div>
                                 <label htmlFor="SpendingPlanView-field-1" className="block text-xs font-bold text-slate-500 mb-1">지출 항목 명</label>
                                 <input maxLength={100} id="SpendingPlanView-field-1"
@@ -213,91 +260,84 @@ const SpendingPlanView = () => {
                                 <label htmlFor="isPaid" className="text-sm font-bold text-slate-600 cursor-pointer">이미 납부함</label>
                             </div>
                             <div className="flex gap-2 pt-2">
-                                {editingId && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setEditingId(null);
-                                            setForm({ title: '', amount: '', dueDate: '', description: '', isPaid: false });
-                                        }}
-                                        className="flex-1 bg-slate-200 p-4 rounded-xl font-bold"
-                                    >
-                                        취소
-                                    </button>
-                                )}
+                                <button type="button" onClick={closeForm} className="flex-1 bg-slate-200 p-4 rounded-xl font-bold">취소</button>
                                 <button type="submit" disabled={saving} className={`flex-[2] p-4 rounded-xl font-bold text-white shadow-lg ${editingId ? 'bg-orange-500' : 'bg-emerald-600'}`}>
                                     {saving ? '저장 중…' : editingId ? '수정 완료' : '등록하기'}
                                 </button>
                             </div>
                         </fieldset></form>
                     </div>
-                </div>
+                )}
 
-                <div className="lg:col-span-8">
-                    <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 min-h-[500px]">
-                        <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
+                <section ref={listRef} tabIndex={-1} aria-labelledby="spending-list-title" className="asset-form bg-white p-4 sm:p-6 rounded-3xl shadow-sm border border-slate-100">
+                    <header className="flex flex-wrap justify-between items-center gap-3 mb-5">
+                        <h3 id="spending-list-title" className="text-xl font-bold flex items-center gap-2">
                             <Calendar className="w-5 h-5 text-emerald-600" /> 지출 예정 목록
                         </h3>
-
-                        {notice && <p className="text-sm text-emerald-700 mb-4">{notice}</p>}
-                        {error && <p className="text-sm text-red-700 mb-4">{error}</p>}
-                        <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="지출 상태 필터">
-                            {[['unpaid', '미납'], ['overdue', '기한 경과'], ['paid', '완료'], ['all', '전체']].map(([value, label]) => <button key={value} aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)} className={`px-4 py-2 rounded-xl text-sm font-bold ${statusFilter === value ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{label}</button>)}
-                        </div>
-                        <input type="search" aria-label="지출 검색" value={query} onChange={event => setQuery(event.target.value)} placeholder="지출 항목명, 메모 검색" className="w-full p-3 border border-slate-200 rounded-xl mb-3" />
-                        <p className="text-xs text-slate-500 mb-5">{visiblePlans.length}개 · 선택 목록 합계 ₩ {visiblePlans.reduce((sum, plan) => sum + Number(plan.amount), 0).toLocaleString()}</p>
-                        <div className="space-y-4">
-                            {visiblePlans.length > 0 ? (
-                                visiblePlans.map((plan) => {
-                                    const dDay = daysUntil(plan.dueDate);
-                                    return (
-                                        <div key={plan.id} className={`group p-5 border rounded-2xl transition-all ${plan.paid ? 'bg-slate-50 border-slate-100' : 'bg-white border-slate-100 hover:border-emerald-200 hover:shadow-md'}`}>
-                                            <div className="asset-row flex justify-between items-center gap-4">
-                                                <div className="flex gap-4">
-                                                    <div className={`w-14 h-14 rounded-2xl flex flex-col items-center justify-center font-black ${plan.paid ? 'bg-emerald-50 text-emerald-700' : getDDayColor(dDay)}`}>
-                                                        <span className="text-[10px] uppercase">D-Day</span>
-                                                        <span className="text-lg">{plan.paid ? '완료' : dDay === 0 ? '오늘' : dDay > 0 ? `-${dDay}` : `+${Math.abs(dDay)}`}</span>
-                                                    </div>
-                                                    <div>
-                                                        <div className="flex items-center gap-2">
-                                                            <h4 className={`font-bold ${plan.paid ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{plan.title}</h4>
-                                                            {plan.paid && (
-                                                                <span className="bg-emerald-100 text-emerald-600 text-[10px] font-black px-1.5 py-0.5 rounded-md">완료</span>
-                                                            )}
-                                                        </div>
-                                                        <div className="flex items-center gap-3 mt-1 text-xs font-bold text-slate-400">
-                                                            <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {plan.dueDate}</span>
-                                                            {plan.description && <span>• {plan.description}</span>}
-                                                        </div>
-                                                    </div>
+                        <button type="button" ref={addRef} aria-expanded={showForm && !editingId} disabled={saving || busyId !== null} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm text-white font-semibold" onClick={event => {
+                            if (!showForm || editingId) {
+                                setEditingId(null);
+                                setForm(emptyPlan());
+                            }
+                            openForm(event.currentTarget);
+                        }}><PlusCircle size={16} aria-hidden="true" /> 지출 추가</button>
+                    </header>
+                    <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="지출 상태 필터">
+                        {[['unpaid', '미납'], ['overdue', '기한 경과'], ['paid', '완료'], ['all', '전체']].map(([value, label]) => <button key={value} aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)} className={`px-4 py-2 rounded-xl text-sm font-bold ${statusFilter === value ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{label}</button>)}
+                    </div>
+                    <input type="search" aria-label="지출 검색" value={query} onChange={event => setQuery(event.target.value)} placeholder="지출 항목명, 메모 검색" className="w-full p-3 border border-slate-200 rounded-xl mb-3" />
+                    <p className="text-xs text-slate-500 mb-5">{visiblePlans.length}개 · 선택 목록 합계 ₩ {visiblePlans.reduce((sum, plan) => sum + Number(plan.amount), 0).toLocaleString()}</p>
+                    <div className="space-y-4">
+                        {visiblePlans.length > 0 ? (
+                            visiblePlans.map((plan) => {
+                                const dDay = daysUntil(plan.dueDate);
+                                return (
+                                    <div key={plan.id} className={`group p-5 border rounded-2xl transition-all ${plan.paid ? 'bg-slate-50 border-slate-100' : 'bg-white border-slate-100 hover:border-emerald-200 hover:shadow-md'}`}>
+                                        <div className="asset-row flex justify-between items-center gap-4">
+                                            <div className="flex gap-4">
+                                                <div className={`w-14 h-14 rounded-2xl flex flex-col items-center justify-center font-black ${plan.paid ? 'bg-emerald-50 text-emerald-700' : getDDayColor(dDay)}`}>
+                                                    <span className="text-[10px] uppercase">D-Day</span>
+                                                    <span className="text-lg">{plan.paid ? '완료' : dDay === 0 ? '오늘' : dDay > 0 ? `-${dDay}` : `+${Math.abs(dDay)}`}</span>
                                                 </div>
-                                                <div className="text-right flex flex-col items-end">
-                                                    <p className={`text-xl font-black ${plan.paid ? 'text-slate-400' : 'text-slate-900'}`}>₩ {Number(plan.amount).toLocaleString()}</p>
-                                                    <div className="flex gap-2 mt-2">
-                                                        <button
-                                                            disabled={saving || busyId !== null} aria-label={`${plan.title} ${plan.paid ? '납부 취소' : '납부 완료'}`} onClick={() => togglePaid(plan)}
-                                                            className={`p-2 rounded-lg transition-colors ${plan.paid ? 'text-emerald-600 hover:bg-emerald-50' : 'text-slate-500 hover:text-emerald-600 hover:bg-emerald-50'}`}
-                                                            title={plan.paid ? "납부 취소" : "납부 완료"}
-                                                        >
-                                                            <CheckCircle2 className="w-5 h-5 inline mr-1" /><span className="text-xs">{busyId === plan.id ? '처리 중…' : plan.paid ? '납부 취소' : '납부 완료'}</span>
-                                                        </button>
-                                                        <button disabled={saving || busyId !== null} aria-label={`${plan.title} 수정`} onClick={() => handleEdit(plan)} className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"><Edit2 className="w-4 h-4" /></button>
-                                                        <button disabled={saving || busyId !== null} aria-label={`${plan.title} 삭제`} onClick={() => handleDelete(plan.id)} className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button>
+                                                <div>
+                                                    <div className="flex items-center gap-2">
+                                                        <h4 className={`font-bold ${plan.paid ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{plan.title}</h4>
+                                                        {plan.paid && (
+                                                            <span className="bg-emerald-100 text-emerald-600 text-[10px] font-black px-1.5 py-0.5 rounded-md">완료</span>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs font-semibold text-slate-600">
+                                                        <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {plan.dueDate}</span>
+                                                        {plan.description && <span>• {plan.description}</span>}
                                                     </div>
                                                 </div>
                                             </div>
+                                            <div className="text-right flex flex-col items-end">
+                                                <p className={`text-xl font-black ${plan.paid ? 'text-slate-400' : 'text-slate-900'}`}>₩ {Number(plan.amount).toLocaleString()}</p>
+                                                <div className="flex gap-2 mt-2">
+                                                    <button
+                                                        disabled={saving || busyId !== null} aria-label={`${plan.title} ${plan.paid ? '납부 취소' : '납부 완료'}`} onClick={() => togglePaid(plan)}
+                                                        className={`p-2 rounded-lg transition-colors ${plan.paid ? 'text-emerald-600 hover:bg-emerald-50' : 'text-slate-500 hover:text-emerald-600 hover:bg-emerald-50'}`}
+                                                        title={plan.paid ? "납부 취소" : "납부 완료"}
+                                                    >
+                                                        <CheckCircle2 className="w-5 h-5 inline mr-1" /><span className="text-xs">{busyId === plan.id ? '처리 중…' : plan.paid ? '납부 취소' : '납부 완료'}</span>
+                                                    </button>
+                                                    <button disabled={saving || busyId !== null} aria-label={`${plan.title} 수정`} onClick={event => handleEdit(plan, event.currentTarget)} className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"><Edit2 className="w-4 h-4" /></button>
+                                                    <button disabled={saving || busyId !== null} aria-label={`${plan.title} 삭제`} onClick={() => handleDelete(plan.id)} className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button>
+                                                </div>
+                                            </div>
                                         </div>
-                                    );
-                                })
-                            ) : !error ? (
-                                <div className="h-64 flex flex-col items-center justify-center text-slate-400 italic">
-                                    <Calendar className="w-12 h-12 mb-3 opacity-20" />
-                                    선택한 조건의 지출이 없습니다. 필터나 검색어를 바꿔보세요.
-                                </div>
-                            ) : null}
-                        </div>
+                                    </div>
+                                );
+                            })
+                        ) : !error ? (
+                            <div className="h-64 flex flex-col items-center justify-center text-slate-400 italic">
+                                <Calendar className="w-12 h-12 mb-3 opacity-20" />
+                                선택한 조건의 지출이 없습니다. 필터나 검색어를 바꿔보세요.
+                            </div>
+                        ) : null}
                     </div>
-                </div>
+                </section>
             </div>
         </div>
     );
