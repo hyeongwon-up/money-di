@@ -20,3 +20,18 @@ export const toSpendingPayload = ({ title, amount, dueDate, description, paid, i
   title: title.trim(), amount: Number(amount), dueDate, description,
   paid: isPaid ?? paid ?? false
 });
+
+export function summarizeDuePlans(plans, today = new Date()) {
+  let next = null;
+  let overdueCount = 0;
+  for (const plan of plans) {
+    if (plan.paid || !/^\d{4}-\d{2}-\d{2}$/.test(plan.dueDate || '')) continue;
+    const days = daysUntil(plan.dueDate, today);
+    if (days < 0) {
+      overdueCount += 1;
+    } else if (next === null || plan.dueDate < next.dueDate) {
+      next = plan;
+    }
+  }
+  return { next, overdueCount };
+}

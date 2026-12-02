@@ -23,3 +23,17 @@ test('납부일까지의 날짜는 시간과 월 경계에 영향받지 않는�
   assert.equal(daysUntil('2026-09-12', today), 0);
   assert.equal(daysUntil('2026-10-01', new Date(2026,8,30,23,59)), 1);
 });
+
+test('next payment includes today and excludes paid and overdue plans', async () => {
+  const { summarizeDuePlans } = await import('../src/utils/spending.js');
+  const today = new Date(2026, 11, 2, 23, 30);
+  const dueToday = { dueDate: '2026-12-02', paid: false, amount: 500 };
+  assert.deepEqual(summarizeDuePlans([
+    { dueDate: '2026-12-05', paid: false },
+    { dueDate: '2026-12-01', paid: false },
+    { dueDate: '2026-12-01', paid: true },
+    { dueDate: null, paid: false },
+    dueToday,
+  ], today), { next: dueToday, overdueCount: 1 });
+  assert.deepEqual(summarizeDuePlans([], today), { next: null, overdueCount: 0 });
+});
