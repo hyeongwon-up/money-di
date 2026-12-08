@@ -3,10 +3,10 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar, LabelList
 } from 'recharts';
-import { Wallet, TrendingUp, PieChart as PieChartIcon, PlusCircle, ChevronDown, Building2, LayoutGrid, Lock, Lightbulb, Calendar, Search, RefreshCw } from 'lucide-react';
-import ThoughtsView from './components/ThoughtsView';
+import { Wallet, TrendingUp, PieChart as PieChartIcon, PlusCircle, ChevronDown, Building2, LayoutGrid, Lock, Home, Calendar, Search, RefreshCw } from 'lucide-react';
 import SpendingPlanView from './components/SpendingPlanView';
-import PointsView from './components/PointsView';
+import HousingPlanView from './components/HousingPlanView';
+import { readHousingPlan } from './utils/housingFunding';
 import AssetForm, { emptyAssetForm } from './components/AssetForm';
 import AssetCard from './components/AssetCard';
 import ExchangeRates from './components/ExchangeRates';
@@ -66,7 +66,8 @@ const App = () => {
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState(null);
   const [form, setForm] = useState(emptyAssetForm);
-  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'thoughts' | 'spending' | 'points'
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [housingPlan, setHousingPlan] = useState(readHousingPlan);
 
   useEffect(() => {
     if (showCreate && activeTab === 'dashboard') {
@@ -221,6 +222,7 @@ const App = () => {
     setSelectedListCategory('TOTAL');
     setNotice(null);
     setSearch('');
+    setHousingPlan(readHousingPlan());
     setActiveTab('dashboard');
     window.scrollTo({ top: 0 });
   };
@@ -266,8 +268,8 @@ const App = () => {
             <span className="brand-icon"><Wallet size={22} /></span><span>MONEY DI<span className="brand-caption">나의 자산을 한눈에</span></span>
           </a>
           <div className="nav-tabs">
-            {[['dashboard', TrendingUp, '자산 현황'], ['thoughts', Lightbulb, '생각 정리'], ['spending', Calendar, '지출 계획'], ['points', Wallet, '포인트 현황']].map(([key, Icon, label]) => (
-              <button key={key} aria-current={activeTab === key ? 'page' : undefined} onClick={() => changeTab(key)} className={activeTab === key ? 'active' : ''}><Icon size={17} />{label}</button>
+            {[['dashboard', TrendingUp, '자산 현황'], ['spending', Calendar, '지출 계획'], ['housing', Home, '광명 입주자금']].map(([key, Icon, label]) => (
+              <button key={key} aria-current={activeTab === key ? 'page' : undefined} onClick={() => changeTab(key)} className={activeTab === key ? 'active' : ''}><Icon size={17} aria-hidden="true" />{label}</button>
             ))}
           </div>
           <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-3">
@@ -277,18 +279,12 @@ const App = () => {
         </div>
       </nav>
       <div id="main-content" tabIndex={-1}>
-      {activeTab === 'thoughts' ? (
-        <div className="pt-8 px-6">
-          <ThoughtsView />
-        </div>
-      ) : activeTab === 'spending' ? (
+      {activeTab === 'spending' ? (
         <div className="pt-8 px-6">
           <SpendingPlanView />
         </div>
-      ) : activeTab === 'points' ? (
-        <div className="pt-8 px-6">
-          <PointsView />
-        </div>
+      ) : activeTab === 'housing' ? (
+        <HousingPlanView plan={housingPlan} setPlan={setHousingPlan} />
       ) : (
         <main className="max-w-6xl mx-auto px-4 sm:px-6 mt-4 sm:mt-7 space-y-3 sm:space-y-5">
           <header className="flex flex-wrap items-center justify-between gap-2">
