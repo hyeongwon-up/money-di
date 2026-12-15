@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Home } from 'lucide-react';
+import HousingTimelineView from './HousingTimelineView';
 import { calculateHousingFunding, emptyHousingPlan, HOUSING_PLAN_KEY } from '../utils/housingFunding';
 
 const inputs = [
@@ -27,7 +28,7 @@ function Scenario({ title, scenario }) {
   );
 }
 
-export default function HousingPlanView({ plan, setPlan }) {
+function SingleHousingPlan({ plan, setPlan, showTimeline }) {
   const [notice, setNotice] = useState('');
   const result = calculateHousingFunding(plan);
   const update = event => {
@@ -60,7 +61,8 @@ export default function HousingPlanView({ plan, setPlan }) {
     <main aria-labelledby="housing-title" className="mx-auto max-w-5xl space-y-4 px-4 pt-5 sm:px-6 sm:pt-8">
       <header>
         <h2 id="housing-title" className="flex items-center gap-2 text-xl font-bold tracking-tight sm:text-2xl"><Home size={21} aria-hidden="true" />광명 입주자금 준비율</h2>
-        <p className="mt-1 text-sm text-slate-600">보증금이 제때 돌아올 때와 납부일 이후로 늦어질 때를 비교해요.</p>
+        <p className="mt-1 text-sm text-slate-600">보증금이 제때 돌아올 때와 납부일 이후로 늦어질 때를 한 날짜 기준으로 비교해요.</p>
+        <button type="button" className="mt-3 min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold" onClick={showTimeline}>납부 일정으로 돌아가기</button>
       </header>
       <section aria-labelledby="housing-results" className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -103,4 +105,12 @@ export default function HousingPlanView({ plan, setPlan }) {
       </form>
     </main>
   );
+}
+
+export default function HousingPlanView(props) {
+  const [legacy, setLegacy] = useState(false);
+  return <>
+    <div hidden={legacy}><HousingTimelineView showLegacy={() => setLegacy(true)} /></div>
+    <div hidden={!legacy}><SingleHousingPlan {...props} showTimeline={() => setLegacy(false)} /></div>
+  </>;
 }
