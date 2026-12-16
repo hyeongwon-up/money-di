@@ -286,17 +286,16 @@ const App = () => {
       ) : activeTab === 'housing' ? (
         <HousingPlanView plan={housingPlan} setPlan={setHousingPlan} />
       ) : (
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 mt-4 sm:mt-7 space-y-3 sm:space-y-5">
+        <main className="max-w-6xl mx-auto px-4 sm:px-6 mt-5 sm:mt-8 space-y-4 sm:space-y-5">
           <header className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xl font-bold tracking-tight sm:text-2xl">자산 현황</h2>
-            <button type="button" ref={registerButton} className="primary-action !gap-1.5 !px-3" aria-expanded={showCreate} aria-controls={showCreate ? "home-asset-form" : undefined} onClick={() => { if (!loading) showCreate ? closeCreate() : setShowCreate(true); }}><PlusCircle size={17} aria-hidden="true" /> 자산 등록</button>
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">자산 현황</h2>
+              <p className="mt-0.5 text-xs text-slate-600 sm:text-sm">보유 자산과 납부 일정을 한눈에</p>
+            </div>
+            <button type="button" ref={registerButton} className="primary-action !min-h-11 !gap-1.5 !px-3" aria-expanded={showCreate} aria-controls={showCreate ? "home-asset-form" : undefined} onClick={() => { if (!loading) showCreate ? closeCreate() : setShowCreate(true); }}><PlusCircle size={17} aria-hidden="true" /> 자산 등록</button>
           </header>
           {fetchError && <div role="alert" className="feedback error"><div><strong>자산 정보를 불러오지 못했습니다.</strong><p>서버가 시작 중일 수 있습니다. 15초 후 자동으로 다시 확인하며, 이전 데이터가 있으면 유지합니다.</p></div><button disabled={fetching} onClick={refreshAssets}><RefreshCw size={16} /> {fetching ? '확인 중' : '다시 시도'}</button></div>}
           {notice && <div role={notice.error ? 'alert' : 'status'} className={`feedback ${notice.error ? 'error' : 'success'}`}><span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="알림 닫기">닫기</button></div>}
-          <div className="grid gap-3 md:grid-cols-2">
-            <DashboardSummary assets={assets} fetching={fetching} fetchError={fetchError} />
-            <NextPaymentCard onOpen={() => changeTab('spending')} />
-          </div>
           {showCreate && (
             <section id="home-asset-form" ref={formRef} aria-labelledby="asset-create-title" className="asset-form bg-white p-4 sm:p-6 rounded-3xl border border-slate-200">
               <h3 id="asset-create-title" className="text-xl font-bold mb-4">새 자산 등록</h3>
@@ -304,6 +303,10 @@ const App = () => {
               <AssetForm rates={rates} id="asset-create" value={form} onChange={setForm} onSubmit={handleSubmit} onCancel={closeCreate} disabled={loading} saving={loading} />
             </section>
           )}
+          <div className="grid gap-3 md:grid-cols-5">
+            <div className="md:col-span-3 [&>section]:h-full"><DashboardSummary assets={assets} fetching={fetching} fetchError={fetchError} /></div>
+            <div className="md:col-span-2 [&>section]:h-full"><NextPaymentCard onOpen={() => changeTab('spending')} /></div>
+          </div>
           <section id="asset-list" ref={assetListRef} tabIndex={-1} aria-labelledby="home-asset-list-title" className="asset-form min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 id="home-asset-list-title" className="text-lg font-bold">자산 목록</h3>
@@ -323,7 +326,7 @@ const App = () => {
             <div className="divide-y divide-slate-100">
               {groupHomeAssets(matchingAssets).map(group => (
                 <div key={group.key}>
-                  <button type="button" aria-expanded={Boolean(openGroups[group.key])} aria-controls={`home-assets-${group.key}`} onClick={() => setOpenGroups(previous => ({ ...previous, [group.key]: !previous[group.key] }))} className="flex min-h-12 w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-1 py-2 text-left">
+                  <button type="button" aria-expanded={Boolean(openGroups[group.key])} aria-controls={`home-assets-${group.key}`} onClick={() => setOpenGroups(previous => ({ ...previous, [group.key]: !previous[group.key] }))} className="flex min-h-12 w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-2 py-2 text-left hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
                     <span className="text-sm font-semibold text-slate-800">{group.label} <span className="ml-1 text-xs font-normal text-slate-600">{group.assets.length}개</span></span>
                     <span className="flex items-center gap-2 text-sm font-semibold tabular-nums"><span className="break-words">₩ {group.amount.toLocaleString('ko-KR')}</span><ChevronDown size={16} aria-hidden="true" className={openGroups[group.key] ? 'rotate-180' : ''} /></span>
                   </button>
