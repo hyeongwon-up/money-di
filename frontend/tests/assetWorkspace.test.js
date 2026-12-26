@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterAssets, sortAssets, summarizeAssets, createAssetsCsv } from '../src/utils/assetWorkspace.js';
+import { DEFAULT_ASSET_FILTERS, filterAssets, sortAssets, summarizeAssets, createAssetsCsv } from '../src/utils/assetWorkspace.js';
+import { groupHomeAssets } from '../src/utils/homeAssets.js';
 
 const assets = [
   { id: 1, name: '생활비', category: 'SAVINGS', platform: '은행', amount: 300, liquid: true },
@@ -27,10 +28,25 @@ test('분류·통화·현금화·검색 조건을 함께 적용하고 기존 원
 });
 
 test('금액 정렬은 부채 절댓값을 포함한 전체 순서이며 원본 목록을 바꾸지 않는다', () => {
-  assert.deepEqual(sortAssets(assets).map(asset => asset.id), [3, 2, 4, 1]);
+  assert.deepEqual(sortAssets(assets, 'amount-desc').map(asset => asset.id), [3, 2, 4, 1]);
   assert.deepEqual(sortAssets(assets, 'amount-asc').map(asset => asset.id), [1, 4, 2, 3]);
   assert.deepEqual(assets.map(asset => asset.id), [1, 2, 3, 4]);
   assert.deepEqual(sortAssets(assets, 'category', ['SAVINGS', 'CRYPTO', 'DEBT']).map(asset => asset.id), [2, 1, 4, 3]);
+});
+
+test('기본 보기는 기존 대분류 순서를 따르고 부채와 미지정 분류를 빠짐없이 포함한다', () => {
+  assert.equal(DEFAULT_ASSET_FILTERS.sort, 'group');
+  const withOther = [...assets, { id: 5, name: '기타 기록', category: 'UNKNOWN', amount: 12 }];
+  const ordered = sortAssets(withOther);
+  assert.deepEqual(ordered.map(asset => asset.id), [2, 1, 4, 3, 5]);
+  const groups = groupHomeAssets(ordered);
+  assert.deepEqual(groups.map(group => group.key), ['cash', 'investment', 'property', 'other']);
+  assert.equal(groups[0].amount, 1700);
+  assert.equal(groups[2].amount, -10000);
+  const matches = groupHomeAssets(filterAssets(ordered, { currency: 'USD' }));
+  assert.equal(matches.length, 1);
+  assert.deepEqual(matches[0].assets.map(asset => asset.id), [2]);
+  assert.equal(matches[0].amount, 1400);
 });
 
 test('선택 목록 합계는 부채를 차감하고 빈 목록은 0으로 집계한다', () => {

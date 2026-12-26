@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Wallet, TrendingUp, PlusCircle, LayoutGrid, Lock, Lightbulb, Calendar, DollarSign, RefreshCw, ListFilter, ClipboardCheck } from 'lucide-react';
-import ThoughtsView from './components/ThoughtsView';
+import { Wallet, TrendingUp, PlusCircle, Lock, Home, Calendar, RefreshCw, ListFilter, ClipboardCheck } from 'lucide-react';
 import SpendingPlanView from './components/SpendingPlanView';
-import PointsView from './components/PointsView';
+import HousingPlanView from './components/HousingPlanView';
+import DashboardSummary from './components/DashboardSummary';
+import NextPaymentCard from './components/NextPaymentCard';
+import { readHousingPlan } from './utils/housingFunding';
 import AssetForm, { emptyAssetForm } from './components/AssetForm';
 import ExchangeRates from './components/ExchangeRates';
 import AssetTrend from './components/AssetTrend';
@@ -32,11 +34,12 @@ const App = () => {
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState(false);
   const {
-    assets, setAssets, history, itemHistory, itemHistoryError, historyFetching,
+    assets, setAssets, history, itemHistory, itemHistoryError, itemHistoryLastSuccess, historyFetching, refreshItemHistory,
     loading, setLoading, isServerOnline, refreshAssets, fetching, fetchError, lastUpdatedAt,
     rates, rateLoading, rateError, refreshRates,
   } = useAssets({ enabled: isAuthenticated });
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [housingPlan, setHousingPlan] = useState(readHousingPlan);
   const [dashboardView, setDashboardView] = useState('overview');
   const [filters, setFilters] = useState(defaultFilters);
   const [notice, setNotice] = useState(null);
@@ -143,10 +146,6 @@ const App = () => {
     finally { setLoading(false); }
   };
 
-  const totalAmount = assets.reduce((sum, asset) => sum + Number(asset.amount), 0);
-  const liquidTotal = assets.filter(asset => asset.liquid && !['DEBT', 'LOAN'].includes(asset.category) && Number(asset.amount) > 0).reduce((sum, asset) => sum + Number(asset.amount), 0);
-  const initialLoading = fetching && !lastUpdatedAt && !assets.length;
-  const summaryValue = value => initialLoading ? '불러오는 중…' : fetchError && !lastUpdatedAt && !assets.length ? '확인 필요' : value;
   const handleLogin = (e) => {
     e.preventDefault();
     if (passwordInput === APP_PASSWORD) {
@@ -176,6 +175,7 @@ const App = () => {
     setHistoryTarget(null);
     setDialogError('');
     setActiveTab('dashboard');
+    setHousingPlan(readHousingPlan());
     window.scrollTo({ top: 0 });
   };
 
@@ -220,7 +220,7 @@ const App = () => {
             <span className="brand-icon"><Wallet size={22} /></span><span>MONEY DI<span className="brand-caption">나의 자산을 한눈에</span></span>
           </a>
           <div className="nav-tabs">
-            {[['dashboard', TrendingUp, '자산 현황'], ['thoughts', Lightbulb, '생각 정리'], ['spending', Calendar, '지출 계획'], ['points', Wallet, '포인트 현황']].map(([key, Icon, label]) => (
+            {[['dashboard', TrendingUp, '자산 현황'], ['spending', Calendar, '지출 계획'], ['housing', Home, '광명 입주자금']].map(([key, Icon, label]) => (
               <button key={key} aria-current={activeTab === key ? 'page' : undefined} onClick={() => changeTab(key)} className={activeTab === key ? 'active' : ''}><Icon size={17} />{label}</button>
             ))}
           </div>
@@ -231,12 +231,11 @@ const App = () => {
         </div>
       </nav>
       <div id="main-content" tabIndex={-1}>
-        {activeTab === 'thoughts' && <div className="pt-8 px-4 sm:px-6"><ThoughtsView /></div>}
         {activeTab === 'spending' && <div className="pt-8 px-4 sm:px-6"><SpendingPlanView /></div>}
-        {activeTab === 'points' && <div className="pt-8 px-4 sm:px-6"><PointsView /></div>}
-        <main hidden={activeTab !== 'dashboard'} className="max-w-6xl mx-auto px-4 sm:px-6 mt-6 sm:mt-8 space-y-6">
-          <header className="dashboard-heading">
-            <div><p className="eyebrow">MY FINANCIAL OVERVIEW</p><h2>내 자산 한눈에 보기</h2><p className="text-slate-500 text-sm mt-2">변화를 확인하고, 자산을 정리하고, 다음 계획을 세워보세요.</p></div>
+        {activeTab === 'housing' && <HousingPlanView plan={housingPlan} setPlan={setHousingPlan} />}
+        <main hidden={activeTab !== 'dashboard'} className="max-w-6xl mx-auto px-4 sm:px-6 mt-5 sm:mt-8 space-y-4 sm:space-y-5">
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="text-2xl font-bold tracking-tight sm:text-3xl">자산 현황</h2><p className="mt-1 text-xs text-slate-600 sm:text-sm">보유 자산과 납부 일정을 한눈에</p></div>
             <div className="flex items-center gap-2">
               <button type="button" disabled={fetching || loading} onClick={() => refreshAssets()} aria-label="자산 새로고침" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm font-semibold text-slate-600"><RefreshCw size={17} className={fetching ? 'animate-spin' : ''} /><span className="hidden sm:inline">새로고침</span></button>
               <button type="button" disabled={loading} className="primary-action" onClick={openCreate}><PlusCircle size={18} />자산 등록</button>
@@ -251,13 +250,13 @@ const App = () => {
             <p className="text-xs text-slate-500 text-right" role="status">{fetching ? lastUpdatedAt ? '기존 자료를 표시하며 최신 내용을 확인하고 있습니다.' : '처음 연결할 때는 조금 더 걸릴 수 있습니다.' : lastUpdatedAt ? `자산 조회 ${new Date(lastUpdatedAt).toLocaleString('ko-KR')} · 원화 평가액 기준` : '서버 연결 후 자산 정보를 확인할 수 있습니다.'}</p>
           </div>
           <section id="dashboard-overview" hidden={dashboardView !== 'overview'} aria-label="자산 요약과 추이" className="space-y-6">
-            <section className="summary-grid" aria-label="자산 요약" aria-busy={fetching}>
-              <article className="summary-card featured"><span className="summary-label"><Wallet size={18} />총 순자산</span><strong>{summaryValue(won(totalAmount))}</strong><p>전체 보유 자산에서 부채를 반영한 금액</p></article>
-              <article className="summary-card"><span className="summary-label"><DollarSign size={18} />현금화 가능 자산</span><strong>{summaryValue(won(liquidTotal))}</strong><p>현금화 가능으로 표시한 자산 · 부채 제외</p></article>
-              <article className="summary-card"><span className="summary-label"><LayoutGrid size={18} />관리 중인 자산</span><strong>{summaryValue(`${assets.length}개`)}</strong><button type="button" onClick={() => selectAssets({})} className="text-sm font-semibold text-blue-700 underline underline-offset-4">전체 자산 확인하기</button></article>
-            </section>
+            <div className="grid gap-3 md:grid-cols-5">
+              <div className="md:col-span-3 [&>section]:h-full"><DashboardSummary assets={assets} fetching={fetching} fetchError={fetchError} /></div>
+              <div className="md:col-span-2 [&>section]:h-full">{dashboardView === 'overview' && activeTab === 'dashboard' && <NextPaymentCard onOpen={() => changeTab('spending')} />}</div>
+            </div>
+            <button type="button" onClick={() => selectAssets({})} className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-blue-700"><span>보유 자산 관리</span><span>{!assets.length && fetching ? '불러오는 중…' : !assets.length && fetchError ? '연결 확인 필요' : `${assets.length}개 자산 보기 →`}</span></button>
             <CategoryTotals assets={assets} fetching={fetching} fetchError={fetchError} onSelect={category => selectAssets({ category })} />
-            {dashboardView === 'overview' && activeTab === 'dashboard' && <AssetTrend history={history} assets={assets} itemHistory={itemHistory} itemHistoryError={itemHistoryError} historyFetching={historyFetching} fetching={fetching} fetchError={fetchError} onEditHistory={openHistory} onSelectAsset={asset => selectAssets({ category: asset.category, search: asset.name })} />}
+            {dashboardView === 'overview' && activeTab === 'dashboard' && <AssetTrend history={history} assets={assets} itemHistory={itemHistory} itemHistoryError={itemHistoryError} itemHistoryLastSuccess={itemHistoryLastSuccess} onRetryItemHistory={refreshItemHistory} historyFetching={historyFetching} fetching={fetching} fetchError={fetchError} onEditHistory={openHistory} onSelectAsset={asset => selectAssets({ category: asset.category, search: asset.name })} />}
           </section>
           <section id="dashboard-manage" hidden={dashboardView !== 'manage'} className="space-y-6" aria-label="자산 관리">
             <div id="asset-list" ref={workspaceRef} tabIndex={-1} className="asset-form rounded-3xl" aria-label="상세 자산 현황">

@@ -1,20 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Filter, LayoutGrid, Plus, Search, X } from 'lucide-react';
+import { ChevronDown, Download, Filter, LayoutGrid, Plus, Search, X } from 'lucide-react';
 import AssetCard from './AssetCard';
 import { INITIAL_CATEGORIES } from '../constants/assetConstants';
 import { DEFAULT_ASSET_FILTERS, createAssetsCsv, filterAssets, normalizeCategory, sortAssets, summarizeAssets } from '../utils/assetWorkspace';
+import { getAssetGroup, groupHomeAssets } from '../utils/homeAssets';
 
 const won = value => `₩ ${value.toLocaleString('ko-KR')}`;
 const selectClass = 'w-full min-h-[44px] mt-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
+const groupEmoji = { cash: '💰', investment: '📈', property: '🏠', other: '📁' };
 
 export default function AssetWorkspace({ assets, rates, busy, fetching, fetchError, onSave, onDelete, onCreate, filters, onFiltersChange }) {
   const selected = { ...DEFAULT_ASSET_FILTERS, ...filters };
   const [downloadNotice, setDownloadNotice] = useState('');
+  const [groupVisibility, setGroupVisibility] = useState({ queryKey: '', expanded: {} });
   const orderedAssets = useMemo(() => sortAssets(assets, selected.sort, Object.keys(INITIAL_CATEGORIES)), [assets, selected.sort]);
   const visibleAssets = filterAssets(orderedAssets, selected);
   const visibleIds = new Set(visibleAssets.map(asset => asset.id));
   const summary = summarizeAssets(visibleAssets);
   const activeFilters = selected.category !== 'TOTAL' || selected.currency !== 'ALL' || selected.liquidity !== 'ALL' || selected.search.trim() !== '';
+  const queryKey = activeFilters ? JSON.stringify([selected.category, selected.currency, selected.liquidity, selected.search.trim().toLocaleLowerCase('ko-KR')]) : '';
+  const majorGroups = groupHomeAssets(visibleAssets);
+  const majorGroupsByKey = Object.fromEntries(majorGroups.map(group => [group.key, group]));
+  const groupIsOpen = key => groupVisibility.queryKey === queryKey ? (groupVisibility.expanded[key] ?? activeFilters) : activeFilters;
+  const toggleGroup = key => {
+    const expanded = Object.fromEntries(majorGroups.map(group => [group.key, groupIsOpen(group.key)]));
+    setGroupVisibility({ queryKey, expanded: { ...expanded, [key]: !groupIsOpen(key) } });
+  };
   const update = patch => onFiltersChange({ ...selected, ...patch });
   const resetFilters = () => onFiltersChange({ ...DEFAULT_ASSET_FILTERS, sort: selected.sort });
   const counts = assets.reduce((result, asset) => {
@@ -74,7 +85,7 @@ export default function AssetWorkspace({ assets, rates, busy, fetching, fetchErr
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-3">
           <label className="text-xs font-semibold text-slate-500">통화<select aria-label="통화 필터" className={selectClass} value={selected.currency} onChange={event => update({ currency: event.target.value })}><option value="ALL">모든 통화</option><option value="KRW">원화 · KRW</option><option value="USD">달러 · USD</option><option value="USDT">테더 · USDT</option></select></label>
           <label className="text-xs font-semibold text-slate-500">현금화 여부<select aria-label="현금화 필터" className={selectClass} value={selected.liquidity} onChange={event => update({ liquidity: event.target.value })}><option value="ALL">모든 자산</option><option value="LIQUID">현금화 가능</option><option value="NON_LIQUID">그 외 자산</option></select></label>
-          <label className="col-span-2 sm:col-span-1 text-xs font-semibold text-slate-500">정렬<select aria-label="자산 정렬" className={selectClass} value={selected.sort} onChange={event => update({ sort: event.target.value })}><option value="amount-desc">금액 큰 순 · 절댓값</option><option value="amount-asc">금액 작은 순 · 절댓값</option><option value="name">자산 이름순</option><option value="category">분류별 보기</option></select></label>
+          <label className="col-span-2 sm:col-span-1 text-xs font-semibold text-slate-500">정렬<select aria-label="자산 정렬" className={selectClass} value={selected.sort} onChange={event => update({ sort: event.target.value })}><option value="group">대분류별 접어 보기</option><option value="amount-desc">금액 큰 순 · 절댓값</option><option value="amount-asc">금액 작은 순 · 절댓값</option><option value="name">자산 이름순</option><option value="category">세부 분류별 보기</option></select></label>
         </div>
         <p className="mt-2 text-xs text-slate-500">현금화 가능은 해당 표시가 있는 양수 자산 기준이며, 부채와 0원 자산은 제외합니다.</p>
       </div>
@@ -92,6 +103,7 @@ export default function AssetWorkspace({ assets, rates, busy, fetching, fetchErr
       </div>
       {downloadNotice && <p role="status" className="mb-4 text-sm text-slate-600">{downloadNotice}</p>}
       {fetchError && assets.length > 0 && <p role="status" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">연결을 확인하지 못해 마지막으로 불러온 자산을 표시합니다. 최신 금액과 다를 수 있습니다.</p>}
+      {selected.sort === 'group' && visibleAssets.length > 0 && <p className="mb-3 text-xs text-slate-500">그룹을 눌러 자산을 펼쳐보세요. 검색하거나 필터를 선택하면 결과가 자동으로 펼쳐집니다.</p>}
 
       <div className="space-y-3">
         {/* Keep every keyed card mounted: changing filters never discards an edit draft. */}
@@ -100,9 +112,18 @@ export default function AssetWorkspace({ assets, rates, busy, fetching, fetchErr
           const categoryInfo = INITIAL_CATEGORIES[category];
           const visible = visibleIds.has(asset.id);
           const showGroup = visible && selected.sort === 'category' && firstInGroup[category] === asset.id;
-          return <div key={asset.id} hidden={!visible}>
+          const majorGroup = majorGroupsByKey[getAssetGroup(asset.category)];
+          const showMajorGroup = visible && selected.sort === 'group' && majorGroup?.assets[0].id === asset.id;
+          const cardVisible = visible && (selected.sort !== 'group' || groupIsOpen(majorGroup.key));
+          return <div key={asset.id} hidden={!visible || (!cardVisible && !showMajorGroup)}>
+            {showMajorGroup && <h4 className={cardVisible ? 'mb-3' : ''}>
+              <button type="button" aria-expanded={groupIsOpen(majorGroup.key)} aria-controls={majorGroup.assets.map(item => `workspace-asset-${item.id}`).join(' ')} onClick={() => toggleGroup(majorGroup.key)} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-left hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                <span className="flex min-w-0 items-center gap-3"><span aria-hidden="true" className="text-2xl">{groupEmoji[majorGroup.key]}</span><span><span className="block font-bold text-slate-800">{majorGroup.label}</span><span className="mt-1 block text-xs font-normal text-slate-500">{majorGroup.assets.length}개 자산</span></span></span>
+                <span className="ml-auto flex shrink-0 items-center gap-2"><span className={`text-sm sm:text-base font-bold tabular-nums ${majorGroup.amount < 0 ? 'text-rose-600' : 'text-slate-900'}`}>{won(majorGroup.amount)}</span><ChevronDown size={18} aria-hidden="true" className={`shrink-0 text-slate-400 transition-transform ${groupIsOpen(majorGroup.key) ? 'rotate-180' : ''}`} /></span>
+              </button>
+            </h4>}
             {showGroup && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pt-3 pb-3 mb-3"><h4 className="font-bold text-slate-700">{categoryInfo?.emoji} {categoryInfo?.label || '기타'}</h4><span className="text-xs text-slate-500">{groupedTotals[category].length}개 · {won(summarizeAssets(groupedTotals[category]).total)}</span></div>}
-            <AssetCard asset={asset} rates={rates} busy={busy} onSave={onSave} onDelete={onDelete} />
+            <div id={`workspace-asset-${asset.id}`} hidden={!cardVisible}><AssetCard asset={asset} rates={rates} busy={busy} onSave={onSave} onDelete={onDelete} /></div>
           </div>;
         })}
       </div>

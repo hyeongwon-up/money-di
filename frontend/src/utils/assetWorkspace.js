@@ -1,8 +1,10 @@
+import { groupHomeAssets, normalizeCategory } from './homeAssets.js';
+
 export const DEFAULT_ASSET_FILTERS = {
-  category: 'TOTAL', currency: 'ALL', liquidity: 'ALL', search: '', sort: 'amount-desc'
+  category: 'TOTAL', currency: 'ALL', liquidity: 'ALL', search: '', sort: 'group'
 };
 
-export const normalizeCategory = category => category === 'LOAN' ? 'DEBT' : category;
+export { normalizeCategory };
 
 const amountOf = asset => Number.isFinite(Number(asset.amount)) ? Number(asset.amount) : 0;
 export const isLiquidAsset = asset => Boolean(asset.liquid) && amountOf(asset) > 0 && normalizeCategory(asset.category) !== 'DEBT';
@@ -18,8 +20,12 @@ export function filterAssets(assets, filters = {}) {
   );
 }
 
-export function sortAssets(assets, sort = 'amount-desc', categoryOrder = []) {
+export function sortAssets(assets, sort = 'group', categoryOrder = []) {
   const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko') || String(a.id).localeCompare(String(b.id));
+  if (sort === 'group') {
+    const byAmount = [...assets].sort((a, b) => Math.abs(amountOf(b)) - Math.abs(amountOf(a)) || byName(a, b));
+    return groupHomeAssets(byAmount).flatMap(group => group.assets);
+  }
   const categoryRank = asset => {
     const index = categoryOrder.indexOf(normalizeCategory(asset.category));
     return index < 0 ? categoryOrder.length : index;

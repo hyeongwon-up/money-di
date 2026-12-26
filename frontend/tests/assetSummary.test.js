@@ -19,3 +19,20 @@ test('미등록 카테고리와 금액이 0인 등록 자산을 구분한다', (
   assert.equal(result[2].amount, 0);
   assert.equal(result[2].count, 1);
 });
+
+test('separates net worth, financial assets and confirmed liquidity limits', async () => {
+  const { summarizeAssets } = await import('../src/utils/assetSummary.js');
+  const make = (category, amount, liquid = true) => ({ category, amount, liquid });
+  assert.deepEqual(summarizeAssets([
+    make('REAL_ESTATE', 1000),
+    make('DEBT', -300),
+    make('LOAN', -200),
+    make('STOCK', 100),
+    make('CRYPTO', 50),
+    make('STOCK', 200, false),
+    make('INSTALLMENT', 20),
+    make('SAVINGS', 90),
+    make('OTHER', 40),
+    make('OTHER', 'invalid'),
+  ]), { netWorth: 1000, financialAssets: 500, saleOrWithdrawal: 150, restricted: 220, needsReview: 130 });
+});

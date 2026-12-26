@@ -14,6 +14,7 @@ export const useAssets = ({ enabled = true } = {}) => {
   const exchange = useExchangeRates({ enabled });
   const [assets, setAssets] = useState([]);
   const [itemHistory, setItemHistory] = useState([]);
+  const [itemHistoryLastSuccess, setItemHistoryLastSuccess] = useState(null);
   const [itemHistoryError, setItemHistoryError] = useState(false);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -34,6 +35,7 @@ export const useAssets = ({ enabled = true } = {}) => {
       if (!isCurrent()) return;
       if (!Array.isArray(data)) throw new Error('Invalid item history response');
       setItemHistory(data);
+      setItemHistoryLastSuccess(new Date());
       setItemHistoryError(false);
     } catch {
       if (isCurrent()) setItemHistoryError(true);
@@ -145,12 +147,14 @@ export const useAssets = ({ enabled = true } = {}) => {
     setAssets,
     itemHistory,
     itemHistoryError,
+    itemHistoryLastSuccess,
     history,
     setHistory,
     loading,
     setLoading,
     isServerOnline,
     fetchData,
+    refreshItemHistory: fetchItemHistory,
     refreshAssets: fetchData
   };
 };
