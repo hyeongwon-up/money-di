@@ -13,7 +13,7 @@ function TrendTooltip({ active, payload, before }) {
   const point = payload[0].payload;
   return <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-lg text-sm"><p className="text-slate-500">{point.label}</p><strong>{won(point.value)}</strong>{before !== null && <p className={tone(point.value - before)}>기준 대비 {signed(point.value - before)}</p>}</div>;
 }
-export default function AssetTrend({ history, assets, itemHistory, itemHistoryError, itemHistoryLastSuccess, onRetryItemHistory, fetching, fetchError, onEditHistory, onSelectAsset }) {
+export default function AssetTrend({ history, assets, itemHistory, itemHistoryError, itemHistoryLastSuccess, onRetryItemHistory, historyFetching = false, fetching, fetchError, onEditHistory, onSelectAsset }) {
   const [days, setDays] = useState(30);
   const [showAll, setShowAll] = useState(false);
   const [filter, setFilter] = useState('all');
@@ -42,9 +42,10 @@ export default function AssetTrend({ history, assets, itemHistory, itemHistoryEr
       <div className="border-t border-slate-100 pt-5"><h4 className="font-bold">자산별 변화</h4><p className="text-xs text-slate-500 mt-2">{comparisonLabel} · 현재 보유 자산을 변동액 크기순으로 표시합니다. 부채 감소는 순자산 증가로 표시됩니다.</p>
         {itemHistoryError && <div className="bg-amber-50 text-amber-900 rounded-xl p-4 mt-3 text-sm">
           <p role="status">개별 자산 이력을 불러오지 못했습니다.{itemHistoryLastSuccess && ` 이전 조회 기준: ${itemHistoryLastSuccess.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} (한국 시간)`}</p>
-          <button type="button" className="rounded-lg bg-white font-semibold px-3 py-2 mt-2" disabled={fetching} onClick={onRetryItemHistory}>{fetching ? '불러오는 중…' : '자산 이력 다시 불러오기'}</button>
+          <button type="button" className="rounded-lg bg-white font-semibold px-3 py-2 mt-2" disabled={historyFetching} onClick={onRetryItemHistory}>{historyFetching ? '불러오는 중…' : '자산 이력 다시 불러오기'}</button>
         </div>}
-        {missing ? (!itemHistoryError && <p className="text-slate-600 mt-3 text-sm">비교할 총자산 기록이 쌓이면 개별 자산 변화도 확인할 수 있습니다.</p>) : <>
+        {historyFetching && itemHistoryLastSuccess && <p role="status" className="mt-3 text-xs text-slate-500">기존 비교 기록을 표시하며 최신 이력을 확인하고 있습니다.</p>}
+        {historyFetching && !itemHistoryLastSuccess ? <p role="status" className="bg-slate-50 text-slate-500 rounded-xl p-4 mt-3 text-sm">개별 자산의 비교 기록을 불러오는 중입니다…</p> : missing ? (!itemHistoryError && <p className="text-slate-600 mt-3 text-sm">비교할 총자산 기록이 쌓이면 개별 자산 변화도 확인할 수 있습니다.</p>) : <>
           <div className="flex flex-wrap gap-2 my-4">{[['all', '전체'], ['up', '순자산 증가'], ['down', '순자산 감소'], ['unknown', '비교 기록 없음']].map(([value, label]) => <button key={value} aria-pressed={filter === value} onClick={() => { setFilter(value); setShowAll(false); }} className={`px-3 py-2 text-xs font-semibold rounded-lg ${filter === value ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{label}</button>)}</div>
           <p className="text-xs text-slate-500 mb-3">현재 {assets.length}개 중 {data.coverage}개 비교 가능 · 기준일 이하의 마지막 개별 기록을 사용합니다.</p>
           <div className="space-y-2">{visible.map(asset => <button key={asset.id} onClick={() => onSelectAsset(asset)} className="w-full text-left rounded-xl border border-slate-200 p-3 sm:p-4 hover:bg-blue-50/40 focus-visible:ring-2 focus-visible:ring-blue-600"><div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-sm">{INITIAL_CATEGORIES[asset.category]?.emoji} {asset.name}</span><span className={`font-bold tabular-nums ${tone(asset.delta)}`}>{asset.delta === null ? '비교 기록 없음' : signed(asset.delta)}</span></div><div className="flex flex-wrap justify-between gap-2 mt-2 text-xs text-slate-500"><span>{asset.before === null ? `현재 ${won(asset.after)}` : `${won(asset.before)} → ${won(asset.after)}`}</span><span>{asset.before === null ? '등록·과거 기록 부족' : asset.before < 0 ? '부채 증감 · 변화율 제외' : percent(asset.percent)}</span></div>{asset.baselineDate && <p className="text-xs text-slate-400 mt-1">개별 기준일 {asset.baselineDate} · 선택하면 자산 목록으로 이동</p>}</button>)}</div>
