@@ -7,16 +7,21 @@ function cachedRates() {
     return Array.isArray(data) ? data.filter(q => ['USD', 'USDT'].includes(q.currency) && Number(q.rate) > 0 && q.fetchedAt).map(q => ({ ...q, stale: true })) : [];
   } catch { return []; }
 }
-export function useExchangeRates() {
+export function useExchangeRates({ enabled = true } = {}) {
   const [rates, setRates] = useState(cachedRates);
   const [rateLoading, setLoading] = useState(false);
   const [rateError, setError] = useState(false);
-  const pending = useRef(false);
+  const active = useRef(false);
+  const pending = useRef(null);
   const refreshRates = useCallback(async () => {
-    if (pending.current) return;
-    pending.current = true; setLoading(true);
+    if (!active.current || pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    setLoading(true);
+    const isCurrent = () => active.current && pending.current === request && !request.signal.aborted;
     try {
-      const { data } = await axios.get('/api/exchange-rates', { timeout: 60000 });
+      const { data } = await axios.get('/api/exchange-rates', { timeout: 60000, signal: request.signal });
+      if (!isCurrent()) return;
       if (!Array.isArray(data)) throw new Error('Invalid rates');
       setRates(previous => {
         const merged = ['USD', 'USDT'].map(currency => {
@@ -26,17 +31,32 @@ export function useExchangeRates() {
         try { localStorage.setItem(cacheKey, JSON.stringify(merged)); } catch { /* Cache is optional. */ }
         return merged;
       });
-      setError(data.some(q => !q.available || q.stale));
+      setError(['USD', 'USDT'].some(currency => !data.some(q => q.currency === currency && q.available && !q.stale && Number(q.rate) > 0)));
     } catch {
+      if (!isCurrent()) return;
       setError(true); setRates(previous => previous.map(q => ({ ...q, stale: true })));
-    } finally { pending.current = false; setLoading(false); }
+    } finally {
+      if (isCurrent()) setLoading(false);
+      if (pending.current === request) pending.current = null;
+    }
   }, []);
   useEffect(() => {
+    active.current = enabled;
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     refreshRates();
     const timer = setInterval(() => { if (!document.hidden) refreshRates(); }, 60000);
     const visible = () => { if (!document.hidden) refreshRates(); };
     document.addEventListener('visibilitychange', visible);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', visible); };
-  }, [refreshRates]);
+    return () => {
+      active.current = false;
+      pending.current?.abort();
+      pending.current = null;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [enabled, refreshRates]);
   return { rates, rateLoading, rateError, refreshRates };
 }

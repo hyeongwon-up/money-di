@@ -1,141 +1,121 @@
-import React, { useRef, useState } from 'react';
-import {
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend, BarChart, Bar, LabelList
-} from 'recharts';
-import { Wallet, TrendingUp, PieChart as PieChartIcon, PlusCircle, Info, Building2, LayoutGrid, Lock, Lightbulb, Calendar, DollarSign, Search, ArrowRight, RefreshCw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Wallet, TrendingUp, PlusCircle, LayoutGrid, Lock, Lightbulb, Calendar, DollarSign, RefreshCw, ListFilter, ClipboardCheck } from 'lucide-react';
 import ThoughtsView from './components/ThoughtsView';
 import SpendingPlanView from './components/SpendingPlanView';
 import PointsView from './components/PointsView';
 import AssetForm, { emptyAssetForm } from './components/AssetForm';
-import AssetCard from './components/AssetCard';
 import ExchangeRates from './components/ExchangeRates';
-import { assetPayload, validAssetAmount } from './utils/currency';
 import AssetTrend from './components/AssetTrend';
 import CategoryTotals from './components/CategoryTotals';
+import AssetDistribution from './components/AssetDistribution';
+import AssetWorkspace from './components/AssetWorkspace';
+import PortfolioInsights from './components/PortfolioInsights';
+import Modal from './components/Modal';
+import { DEFAULT_ASSET_FILTERS } from './utils/assetWorkspace';
+import { assetPayload, validAssetAmount } from './utils/currency';
 import { useAssets } from './hooks/useAssets';
 import { getErrorMessage } from './api/errorMessage';
 import { assetApi } from './api/assetApi';
-import { COLORS, INITIAL_CATEGORIES, APP_PASSWORD } from './constants/assetConstants';
+import { APP_PASSWORD } from './constants/assetConstants';
 
 const LOGIN_SESSION_KEY = 'money-di-tab-unlocked-v1';
-
-// This remembers the existing screen lock only; it is not API authentication.
+// The tab session remembers the screen lock; API authentication is separate.
 const readLoginSession = () => {
   try { return sessionStorage.getItem(LOGIN_SESSION_KEY) === 'true'; }
   catch { return false; }
 };
+const defaultFilters = () => ({ ...DEFAULT_ASSET_FILTERS });
+const won = value => `₩ ${Number(value).toLocaleString('ko-KR')}`;
 
 const App = () => {
-  const {
-    assets,
-    setAssets,
-    history,
-    itemHistory,
-    itemHistoryError,
-    loading,
-    setLoading,
-    isServerOnline,
-    refreshAssets,
-    fetching,
-    fetchError,
-    rates, rateLoading, rateError, refreshRates,
-  } = useAssets();
-
-  const formRef = useRef(null);
-  const assetListRef = useRef(null);
-  const selectCategoryTotal = category => {
-    setSelectedListCategory(category);
-    setSearch('');
-    assetListRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
-    assetListRef.current?.focus({ preventScroll: true });
-  };
-  const changeTab = (tab) => { setActiveTab(tab); window.scrollTo({ top: 0 }); };
-  const [search, setSearch] = useState('');
-  const [notice, setNotice] = useState(null);
-  const focusForm = () => {
-    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    formRef.current?.querySelector('[data-asset-name]')?.focus({ preventScroll: true });
-  };
-
-  const [form, setForm] = useState(emptyAssetForm);
-  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'thoughts' | 'spending' | 'points'
-
-  // Authentication state
   const [isAuthenticated, setIsAuthenticated] = useState(readLoginSession);
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState(false);
+  const {
+    assets, setAssets, history, itemHistory, itemHistoryError, historyFetching,
+    loading, setLoading, isServerOnline, refreshAssets, fetching, fetchError, lastUpdatedAt,
+    rates, rateLoading, rateError, refreshRates,
+  } = useAssets({ enabled: isAuthenticated });
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [dashboardView, setDashboardView] = useState('overview');
+  const [filters, setFilters] = useState(defaultFilters);
+  const [notice, setNotice] = useState(null);
+  const [form, setForm] = useState(emptyAssetForm);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [historyTarget, setHistoryTarget] = useState(null);
+  const [historyAmount, setHistoryAmount] = useState('');
+  const [dialogError, setDialogError] = useState('');
+  const workspaceRef = useRef(null);
+  const pendingListFocus = useRef(false);
 
-  // 이력 수정 핸들러
-  const handleHistoryUpdate = async (historyItem) => {
-    historyItem = history.find(item => item.id === historyItem.id) || historyItem;
-    const newAmount = prompt(
-      `${historyItem.recordedDate}의 순 자산 금액을 수정하시겠습니까?\n(현재: ₩${historyItem.totalAmount.toLocaleString()})`, 
-      historyItem.totalAmount
-    );
-    
-    if (newAmount === null) return;
-    if (!newAmount.trim() || !Number.isSafeInteger(Number(newAmount))) {
-      setNotice({ error: true, text: '원 단위의 올바른 정수 금액을 입력해주세요.' });
-      return;
+  useEffect(() => {
+    if (dashboardView === 'manage' && pendingListFocus.current) {
+      pendingListFocus.current = false;
+      workspaceRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      workspaceRef.current?.focus({ preventScroll: true });
     }
+  }, [dashboardView, filters, deleteTarget]);
 
-    try {
-      setLoading(true);
-      await assetApi.updateHistory(historyItem.id, {
-        ...historyItem,
-        totalAmount: parseInt(newAmount, 10)
-      });
-      await refreshAssets();
-      setNotice({ text: '자산 이력을 수정했습니다.' });
-    } catch (error) {
-      console.error('Failed to update history', error);
-      setNotice({ error: true, text: getErrorMessage(error) });
-    } finally {
-      setLoading(false);
-    }
+  const changeTab = tab => { setActiveTab(tab); window.scrollTo({ top: 0 }); };
+  const selectAssets = selection => {
+    pendingListFocus.current = true;
+    setFilters({ ...defaultFilters(), ...selection });
+    setDashboardView('manage');
+  };
+  const openCreate = () => { setDialogError(''); setCreateOpen(true); };
+  const openDelete = id => {
+    const asset = assets.find(item => item.id === id);
+    if (!asset || loading) return;
+    setDialogError('');
+    setDeleteTarget(asset);
+  };
+  const openHistory = point => {
+    const record = history.find(item => item.id === point.id);
+    if (!record || loading) return;
+    setDialogError('');
+    setHistoryTarget(record);
+    setHistoryAmount(String(record.totalAmount));
   };
 
-  // 부동산/대출 포함 여부 플래그
-  const [includeRealEstate, setIncludeRealEstate] = useState(true);
-
-  // 플랫폼 분포 그래프용 카테고리 필터 상태
-  const [selectedChartCategory, setSelectedChartCategory] = useState('TOTAL');
-
-  // 상세 자산 현황 리스트 카테고리 필터 상태
-  const [selectedListCategory, setSelectedListCategory] = useState('TOTAL');
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async event => {
+    event.preventDefault();
     if (loading) return;
     if (!form.name.trim() || !validAssetAmount(form)) {
-      setNotice({ scope: 'create', error: true, text: '자산명과 올바른 금액 또는 수량을 입력해주세요.' });
+      setDialogError('자산명과 올바른 금액 또는 수량을 입력해주세요.');
       return;
     }
-    setNotice(null);
+    setDialogError('');
     setLoading(true);
     try {
       const response = await assetApi.saveAsset(assetPayload(form));
       setAssets(previous => [...previous, response.data]);
       setForm(emptyAssetForm());
-      setNotice({ scope: 'create', text: '새 자산을 등록했습니다.' });
+      setCreateOpen(false);
+      setNotice({ text: `${response.data.name} 자산을 등록했습니다.` });
+      selectAssets({ search: response.data.name });
       await refreshAssets();
-    } catch (error) { setNotice({ scope: 'create', error: true, text: getErrorMessage(error) }); }
+    } catch (error) { setDialogError(getErrorMessage(error)); }
     finally { setLoading(false); }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('정말 삭제하시겠습니까?')) return;
+  const handleDelete = async () => {
+    if (!deleteTarget || loading) return;
+    setDialogError('');
     setLoading(true);
     try {
-      await assetApi.deleteAsset(id);
-      setNotice({ text: '자산을 삭제했습니다.' });
+      await assetApi.deleteAsset(deleteTarget.id);
+      setAssets(previous => previous.filter(asset => asset.id !== deleteTarget.id));
+      setNotice({ text: `${deleteTarget.name} 자산을 삭제했습니다.` });
+      pendingListFocus.current = true;
+      setDeleteTarget(null);
       await refreshAssets();
-    } catch (error) { setNotice({ error: true, text: getErrorMessage(error) }); }
+    } catch (error) { setDialogError(getErrorMessage(error)); }
     finally { setLoading(false); }
   };
 
   const handleUpdateAsset = async (id, values) => {
+    if (loading) throw new Error('다른 저장 작업이 끝난 뒤 다시 시도해주세요.');
     setLoading(true);
     try {
       const response = await assetApi.updateAsset(id, assetPayload(values));
@@ -145,47 +125,28 @@ const App = () => {
     } finally { setLoading(false); }
   };
 
-  // 부동산/대출 필터링된 현재 자산 목록
-  const activeAssets = includeRealEstate
-    ? assets
-    : assets.filter(a => a.category !== 'REAL_ESTATE' && a.category !== 'DEBT' && a.category !== 'LOAN');
+  const handleHistoryUpdate = async event => {
+    event.preventDefault();
+    if (!historyTarget || loading) return;
+    if (!historyAmount.trim() || !Number.isSafeInteger(Number(historyAmount))) {
+      setDialogError('원 단위의 올바른 정수 금액을 입력해주세요.');
+      return;
+    }
+    setDialogError('');
+    setLoading(true);
+    try {
+      await assetApi.updateHistory(historyTarget.id, { ...historyTarget, totalAmount: Number(historyAmount) });
+      setHistoryTarget(null);
+      setNotice({ text: '순자산 총액 기록을 수정했습니다.' });
+      await refreshAssets();
+    } catch (error) { setDialogError(getErrorMessage(error)); }
+    finally { setLoading(false); }
+  };
 
-  // 총 순자산 계산 (DB에 부채가 이미 ─음수로 저장되어 있으므로 단순히 합산)
-  const totalAmount = activeAssets.reduce((acc, curr) => acc + Number(curr.amount), 0);
-
-  // 현금성 자산 총액 계산
-  const liquidTotal = assets.filter(a => a.liquid).reduce((acc, curr) => acc + Number(curr.amount), 0);
-
-  // 카테고리별 비중 데이터
-  const categorySummary = Object.keys(INITIAL_CATEGORIES).map(key => {
-    const total = activeAssets.filter(a => a.category === key).reduce((sum, a) => sum + Number(a.amount), 0);
-    return { name: INITIAL_CATEGORIES[key].label, value: Math.abs(total), fill: INITIAL_CATEGORIES[key].color };
-  }).filter(item => item.value > 0);
-
-  // 플랫폼별 분포 데이터 (선택된 카테고리에 따라 필터링)
-  const filteredAssetsForChart = selectedChartCategory === 'TOTAL'
-    ? activeAssets
-    : activeAssets.filter(a => a.category === selectedChartCategory);
-
-  const categoryTotalForChart = filteredAssetsForChart.reduce((acc, curr) => acc + Math.abs(Number(curr.amount)), 0);
-
-  const platformSummary = filteredAssetsForChart.reduce((acc, curr) => {
-    const p = curr.platform || '기타';
-    const amt = Math.abs(Number(curr.amount));
-    const existing = acc.find(item => item.name === p);
-    if (existing) existing.value += amt;
-    else acc.push({ name: p, value: amt });
-    return acc;
-  }, []).map(item => ({
-    ...item,
-    percent: categoryTotalForChart > 0 ? ((item.value / categoryTotalForChart) * 100).toFixed(1) : 0
-  })).sort((a, b) => b.value - a.value);
-
-  const matchingAssets = assets.filter(a =>
-    (selectedListCategory === 'TOTAL' || a.category === selectedListCategory) &&
-    `${a.name} ${a.platform || ''} ${a.description || ''}`.toLowerCase().includes(search.trim().toLowerCase())
-  );
-
+  const totalAmount = assets.reduce((sum, asset) => sum + Number(asset.amount), 0);
+  const liquidTotal = assets.filter(asset => asset.liquid && !['DEBT', 'LOAN'].includes(asset.category) && Number(asset.amount) > 0).reduce((sum, asset) => sum + Number(asset.amount), 0);
+  const initialLoading = fetching && !lastUpdatedAt && !assets.length;
+  const summaryValue = value => initialLoading ? '불러오는 중…' : fetchError && !lastUpdatedAt && !assets.length ? '확인 필요' : value;
   const handleLogin = (e) => {
     e.preventDefault();
     if (passwordInput === APP_PASSWORD) {
@@ -208,7 +169,12 @@ const App = () => {
     setLoginError(false);
     setForm(emptyAssetForm());
     setNotice(null);
-    setSearch('');
+    setFilters(defaultFilters());
+    setDashboardView('overview');
+    setCreateOpen(false);
+    setDeleteTarget(null);
+    setHistoryTarget(null);
+    setDialogError('');
     setActiveTab('dashboard');
     window.scrollTo({ top: 0 });
   };
@@ -250,7 +216,7 @@ const App = () => {
       <a className="skip-link" href="#main-content">본문으로 바로가기</a>
       <nav className="app-nav" aria-label="주 메뉴">
         <div className="nav-inner">
-          <a href="#" className="brand" onClick={e => { e.preventDefault(); changeTab('dashboard'); }}>
+          <a href="#" className="brand" onClick={event => { event.preventDefault(); changeTab('dashboard'); }}>
             <span className="brand-icon"><Wallet size={22} /></span><span>MONEY DI<span className="brand-caption">나의 자산을 한눈에</span></span>
           </a>
           <div className="nav-tabs">
@@ -259,179 +225,68 @@ const App = () => {
             ))}
           </div>
           <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-3">
-            <span className="connection-status"><span className={`status-dot ${isServerOnline ? 'online' : ''}`} />{isServerOnline ? '서버 연결됨' : '연결 확인 필요'}</span>
-            <button type="button" onClick={handleLogout} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"><Lock size={14} aria-hidden="true" />로그아웃</button>
+            <span className="connection-status"><span className={`status-dot ${isServerOnline ? 'online' : ''}`} />{fetching ? '자료 확인 중' : isServerOnline ? '서버 연결됨' : '연결 확인 필요'}</span>
+            <button type="button" disabled={loading} onClick={handleLogout} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"><Lock size={14} aria-hidden="true" />로그아웃</button>
           </div>
         </div>
       </nav>
       <div id="main-content" tabIndex={-1}>
-      {activeTab === 'thoughts' ? (
-        <div className="pt-8 px-6">
-          <ThoughtsView />
-        </div>
-      ) : activeTab === 'spending' ? (
-        <div className="pt-8 px-6">
-          <SpendingPlanView />
-        </div>
-      ) : activeTab === 'points' ? (
-        <div className="pt-8 px-6">
-          <PointsView />
-        </div>
-      ) : (
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 mt-8 space-y-6">
+        {activeTab === 'thoughts' && <div className="pt-8 px-4 sm:px-6"><ThoughtsView /></div>}
+        {activeTab === 'spending' && <div className="pt-8 px-4 sm:px-6"><SpendingPlanView /></div>}
+        {activeTab === 'points' && <div className="pt-8 px-4 sm:px-6"><PointsView /></div>}
+        <main hidden={activeTab !== 'dashboard'} className="max-w-6xl mx-auto px-4 sm:px-6 mt-6 sm:mt-8 space-y-6">
           <header className="dashboard-heading">
-            <div><p className="eyebrow">MY FINANCIAL OVERVIEW</p><h2>내 자산 한눈에 보기</h2><p className="text-slate-500 text-sm mt-2">흩어진 자산을 모아보고, 다음 계획을 세워보세요.</p></div>
-            <button className="primary-action" onClick={focusForm}><PlusCircle size={18} /> 자산 등록 <ArrowRight size={16} /></button>
+            <div><p className="eyebrow">MY FINANCIAL OVERVIEW</p><h2>내 자산 한눈에 보기</h2><p className="text-slate-500 text-sm mt-2">변화를 확인하고, 자산을 정리하고, 다음 계획을 세워보세요.</p></div>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={fetching || loading} onClick={() => refreshAssets()} aria-label="자산 새로고침" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm font-semibold text-slate-600"><RefreshCw size={17} className={fetching ? 'animate-spin' : ''} /><span className="hidden sm:inline">새로고침</span></button>
+              <button type="button" disabled={loading} className="primary-action" onClick={openCreate}><PlusCircle size={18} />자산 등록</button>
+            </div>
           </header>
-          {fetchError && <div role="alert" className="feedback error"><div><strong>자산 정보를 불러오지 못했습니다.</strong><p>서버가 시작 중일 수 있습니다. 15초 후 자동으로 다시 확인하며, 이전 데이터가 있으면 유지합니다.</p></div><button disabled={fetching} onClick={refreshAssets}><RefreshCw size={16} /> {fetching ? '확인 중' : '다시 시도'}</button></div>}
+          {fetchError && <div role="alert" className="feedback error"><div><strong>최신 자산 정보를 불러오지 못했습니다.</strong><p>서버가 시작 중일 수 있습니다. 화면을 보고 있으면 자동으로 다시 확인하며, 이전 자료는 유지합니다.</p></div><button disabled={fetching} onClick={() => refreshAssets()}><RefreshCw size={16} />{fetching ? '확인 중' : '다시 시도'}</button></div>}
           {notice && <div role={notice.error ? 'alert' : 'status'} className={`feedback ${notice.error ? 'error' : 'success'}`}><span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="알림 닫기">닫기</button></div>}
-          <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={includeRealEstate} onChange={e => setIncludeRealEstate(e.target.checked)} />현재 자산 요약·비중에 부동산/대출 포함 (추이 비교는 전체 기준)</label>
-          <section className="summary-grid" aria-label="자산 요약" aria-busy={fetching}>
-            <article className="summary-card featured"><span className="summary-label"><Wallet size={18} />{includeRealEstate ? '총 순자산' : '부동산·대출 제외 순자산'}</span><strong>{fetching ? '불러오는 중…' : fetchError && !assets.length ? '확인 필요' : `₩ ${totalAmount.toLocaleString()}`}</strong><p>{includeRealEstate ? '보유 자산에서 부채를 반영한 금액' : '부동산과 대출을 제외한 현재 금액'}</p></article>
-            <article className="summary-card"><span className="summary-label"><DollarSign size={18} />현금화 가능 자산</span><strong>{fetching ? '불러오는 중…' : fetchError && !assets.length ? '확인 필요' : `₩ ${liquidTotal.toLocaleString()}`}</strong><p>현금화 가능으로 표시한 전체 자산 합계</p></article>
-            <article className="summary-card"><span className="summary-label"><LayoutGrid size={18} />관리 중인 자산</span><strong>{fetching ? '불러오는 중…' : fetchError && !assets.length ? '확인 필요' : `${assets.length}개`}</strong><p>자산을 등록해 나만의 현황을 완성하세요</p></article>
+          <div className="space-y-3">
+            <div className="dashboard-switcher" role="group" aria-label="자산 화면 선택">
+              {[['overview', TrendingUp, '요약·추이'], ['manage', ListFilter, '자산 관리'], ['insights', ClipboardCheck, '자산 점검']].map(([key, Icon, label]) => <button type="button" key={key} aria-pressed={dashboardView === key} aria-controls={`dashboard-${key}`} onClick={() => setDashboardView(key)}><Icon size={17} aria-hidden="true" />{label}</button>)}
+            </div>
+            <p className="text-xs text-slate-500 text-right" role="status">{fetching ? lastUpdatedAt ? '기존 자료를 표시하며 최신 내용을 확인하고 있습니다.' : '처음 연결할 때는 조금 더 걸릴 수 있습니다.' : lastUpdatedAt ? `자산 조회 ${new Date(lastUpdatedAt).toLocaleString('ko-KR')} · 원화 평가액 기준` : '서버 연결 후 자산 정보를 확인할 수 있습니다.'}</p>
+          </div>
+          <section id="dashboard-overview" hidden={dashboardView !== 'overview'} aria-label="자산 요약과 추이" className="space-y-6">
+            <section className="summary-grid" aria-label="자산 요약" aria-busy={fetching}>
+              <article className="summary-card featured"><span className="summary-label"><Wallet size={18} />총 순자산</span><strong>{summaryValue(won(totalAmount))}</strong><p>전체 보유 자산에서 부채를 반영한 금액</p></article>
+              <article className="summary-card"><span className="summary-label"><DollarSign size={18} />현금화 가능 자산</span><strong>{summaryValue(won(liquidTotal))}</strong><p>현금화 가능으로 표시한 자산 · 부채 제외</p></article>
+              <article className="summary-card"><span className="summary-label"><LayoutGrid size={18} />관리 중인 자산</span><strong>{summaryValue(`${assets.length}개`)}</strong><button type="button" onClick={() => selectAssets({})} className="text-sm font-semibold text-blue-700 underline underline-offset-4">전체 자산 확인하기</button></article>
+            </section>
+            <CategoryTotals assets={assets} fetching={fetching} fetchError={fetchError} onSelect={category => selectAssets({ category })} />
+            {dashboardView === 'overview' && activeTab === 'dashboard' && <AssetTrend history={history} assets={assets} itemHistory={itemHistory} itemHistoryError={itemHistoryError} historyFetching={historyFetching} fetching={fetching} fetchError={fetchError} onEditHistory={openHistory} onSelectAsset={asset => selectAssets({ category: asset.category, search: asset.name })} />}
           </section>
-          <AssetTrend history={history} assets={assets} itemHistory={itemHistory} itemHistoryError={itemHistoryError} fetching={fetching} fetchError={fetchError} onEditHistory={handleHistoryUpdate} onSelectAsset={asset => {
-            setSelectedListCategory(asset.category);
-            setSearch(asset.name);
-            assetListRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
-            assetListRef.current?.focus({ preventScroll: true });
-          }} />
+          <section id="dashboard-manage" hidden={dashboardView !== 'manage'} className="space-y-6" aria-label="자산 관리">
+            <div id="asset-list" ref={workspaceRef} tabIndex={-1} className="asset-form rounded-3xl" aria-label="상세 자산 현황">
+              <AssetWorkspace assets={assets} rates={rates} busy={loading} fetching={fetching} fetchError={fetchError} onSave={handleUpdateAsset} onDelete={openDelete} onCreate={openCreate} filters={filters} onFiltersChange={setFilters} />
+            </div>
+          </section>
+          <section id="dashboard-insights" hidden={dashboardView !== 'insights'} className="space-y-6" aria-label="자산 점검">
+            <PortfolioInsights assets={assets} fetching={fetching} fetchError={fetchError} onSelectFilter={selectAssets} />
+            {dashboardView === 'insights' && activeTab === 'dashboard' && <AssetDistribution assets={assets} fetching={fetching} fetchError={fetchError} />}
+          </section>
           <ExchangeRates rates={rates} rateLoading={rateLoading} rateError={rateError} refreshRates={refreshRates} />
-          <CategoryTotals assets={assets} fetching={fetching} fetchError={fetchError} onSelect={selectCategoryTotal} />
-
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-4 bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
-              <h3 className="font-bold text-lg mb-4 flex items-center gap-2"><PieChartIcon className="w-5 h-5 text-blue-600" /> 카테고리 비중</h3>
-              <p className="text-xs text-slate-500 mb-2">부채를 포함한 금액의 절댓값 기준</p><div className="h-[250px]">
-                {!categorySummary.length ? <div className="empty-state"><PieChartIcon size={30} /><p>{fetching ? '불러오는 중…' : fetchError ? '연결 후 비중을 확인할 수 있습니다.' : '자산을 등록하면 비중을 확인할 수 있어요.'}</p></div> : <>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={categorySummary} innerRadius={60} outerRadius={85} paddingAngle={5} dataKey="value">
-                      {categorySummary.map((entry, index) => <Cell key={index} fill={entry.fill} />)}
-                    </Pie>
-                    <Tooltip formatter={(val) => `₩${Number(val).toLocaleString()}`} />
-                    <Legend verticalAlign="bottom" height={36} />
-                  </PieChart>
-                </ResponsiveContainer></>}
-              </div>
-            </div>
-
-            <div className="lg:col-span-8 bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
-              <div className="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-4">
-                <div className="flex flex-col gap-1">
-                  <h3 className="font-bold text-lg flex items-center gap-2"><Building2 className="w-5 h-5 text-blue-600" /> 플랫폼별 상세 분포</h3>
-                  <p className="text-xs font-black text-blue-600 bg-blue-50 px-2 py-1 rounded-md w-fit">
-                    선택 합계 (절댓값): ₩ {categoryTotalForChart.toLocaleString()}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 overflow-x-auto pb-2 md:pb-0">
-                  <button aria-pressed={selectedChartCategory === 'TOTAL'} onClick={() => setSelectedChartCategory('TOTAL')} className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${selectedChartCategory === 'TOTAL' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>전체</button>
-                  {Object.entries(INITIAL_CATEGORIES).map(([key, { label }]) => (
-                    <button key={key} aria-pressed={selectedChartCategory === key} onClick={() => setSelectedChartCategory(key)} className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${selectedChartCategory === key ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>{label}</button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="h-[300px]">
-                {platformSummary.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={platformSummary} layout="vertical" margin={{ left: 20, right: 60 }}>
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                      <XAxis type="number" hide />
-                      <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} width={80} style={{ fontSize: '12px', fontWeight: 'bold' }} />
-                      <Tooltip
-                        cursor={{ fill: 'transparent' }}
-                        content={({ active, payload }) => {
-                          if (active && payload && payload.length) {
-                            return (
-                              <div className="bg-white p-3 rounded-xl shadow-xl border border-slate-100 text-xs">
-                                <p className="font-bold text-slate-800 mb-1">{payload[0].payload.name}</p>
-                                <p className="text-blue-600 font-black">₩ {Number(payload[0].value).toLocaleString()}</p>
-                                <p className="text-slate-400">비중: {payload[0].payload.percent}%</p>
-                              </div>
-                            );
-                          }
-                          return null;
-                        }}
-                      />
-                      <Bar dataKey="value" radius={[0, 10, 10, 0]} barSize={25}>
-                        {platformSummary.map((entry, index) => <Cell key={index} fill={COLORS[index % COLORS.length]} />)}
-                        <LabelList
-                          dataKey="percent"
-                          position="right"
-                          formatter={(val) => `${val}%`}
-                          style={{ fontSize: '11px', fontWeight: 'bold', fill: '#64748b' }}
-                        />
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-full flex flex-col items-center justify-center text-slate-400 italic">
-                    <LayoutGrid className="w-10 h-10 mb-2 opacity-20" />
-                    {fetching ? '불러오는 중…' : fetchError ? '연결 상태를 확인하고 다시 시도해주세요.' : '표시할 자산이 없습니다. 자산을 등록하거나 필터를 바꿔보세요.'}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            <div className="lg:col-span-4 space-y-6">
-              <div ref={formRef} className="asset-form bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
-                <h3 className="text-xl font-bold mb-6 flex items-center gap-2"><PlusCircle className="w-5 h-5 text-blue-600" />새 자산 등록</h3>
-                {notice?.scope === 'create' && <p className={`text-sm mb-4 ${notice.error ? 'text-red-700' : 'text-emerald-700'}`}>{notice.text}</p>}
-                <AssetForm rates={rates} id="asset-create" value={form} onChange={setForm} onSubmit={handleSubmit} disabled={loading} saving={loading} />
-              </div>
-            </div>
-            <div className="lg:col-span-8">
-              <div id="asset-list" ref={assetListRef} tabIndex={-1} aria-label="상세 자산 현황" className="asset-form bg-white p-6 rounded-3xl shadow-sm border border-slate-100 min-h-[500px]">
-                <div className="flex flex-col gap-4 mb-6">
-                  <div className="flex items-center gap-2"><Info className="w-5 h-5 text-blue-600" /><h3 className="text-xl font-bold">상세 자산 현황</h3></div>
-                  <div className="flex flex-wrap gap-2 overflow-x-auto pb-2 md:pb-0">
-                    <button aria-pressed={selectedListCategory === 'TOTAL'} onClick={() => setSelectedListCategory('TOTAL')} className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${selectedListCategory === 'TOTAL' ? 'bg-blue-600 text-white shadow-md cursor-default' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>전체 보기</button>
-                    {Object.entries(INITIAL_CATEGORIES).map(([key, { label, emoji }]) => (
-                      <button key={key} aria-pressed={selectedListCategory === key} onClick={() => setSelectedListCategory(key)} className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${selectedListCategory === key ? 'bg-blue-600 text-white shadow-md cursor-default' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>{emoji} {label}</button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="asset-search"><Search size={18} /><input type="search" aria-label="자산 검색" placeholder="자산명, 금융사, 메모 검색" value={search} onChange={e => setSearch(e.target.value)} /><span>{matchingAssets.length}개</span></label>
-                <div className="space-y-8">
-                  {Object.entries(INITIAL_CATEGORIES)
-                    .filter(([catKey, _]) => selectedListCategory === 'TOTAL' || selectedListCategory === catKey)
-                    .map(([catKey, catInfo]) => {
-                      const catAssets = matchingAssets.filter(a => a.category === catKey);
-                      if (catAssets.length === 0) return null;
-                      return (
-                        <div key={catKey}>
-                          <h4 className="font-bold text-slate-700 mb-4 flex items-center gap-2 border-slate-100 border-b pb-2">
-                            <span className="text-xl">{catInfo.emoji}</span> {catInfo.label}
-                            <span className="text-xs font-bold text-slate-400 ml-auto bg-slate-100 px-2 py-1 rounded-full">
-                              합계: ₩ {catAssets.reduce((sum, a) => sum + Number(a.amount), 0).toLocaleString()}
-                            </span>
-                          </h4>
-                          <div className="space-y-4">
-                            {catAssets.map(asset => <AssetCard rates={rates} key={asset.id} asset={asset} busy={loading} onSave={handleUpdateAsset} onDelete={handleDelete} />)}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                  {matchingAssets.length === 0 && (
-                    <div className="h-40 flex flex-col items-center justify-center text-slate-400 italic">
-                      <LayoutGrid className="w-10 h-10 mb-2 opacity-20" />
-                      {fetching ? '불러오는 중…' : fetchError ? '연결 상태를 확인하고 다시 시도해주세요.' : '표시할 자산이 없습니다. 자산을 등록하거나 필터를 바꿔보세요.'}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
         </main>
-      )}
       </div>
+      <Modal open={createOpen} id="create-asset" title="새 자산 등록" description="닫아도 작성 중인 내용은 유지됩니다." busy={loading} onClose={() => setCreateOpen(false)}>
+        {dialogError && <p role="alert" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{dialogError}</p>}
+        <AssetForm rates={rates} id="asset-create" value={form} onChange={setForm} onSubmit={handleSubmit} disabled={loading} saving={loading} onCancel={() => setCreateOpen(false)} cancelLabel="닫기" />
+      </Modal>
+      <Modal open={!!deleteTarget} id="delete-asset" title="자산을 삭제할까요?" busy={loading} onClose={() => setDeleteTarget(null)}>
+        {deleteTarget && <><div className="rounded-xl bg-slate-50 p-4"><p className="font-semibold">{deleteTarget.name}</p><p className="mt-2 tabular-nums">{won(deleteTarget.amount)}</p>{deleteTarget.platform && <p className="mt-1 text-sm text-slate-500">{deleteTarget.platform}</p>}</div><p className="my-4 text-sm text-slate-600">목록에서 삭제되며 순자산 총액에도 반영됩니다. 삭제한 자산은 되돌릴 수 없습니다.</p></>}
+        {dialogError && <p role="alert" className="mb-4 text-sm text-rose-700">{dialogError}</p>}
+        <div className="flex gap-3"><button type="button" data-modal-focus disabled={loading} onClick={() => setDeleteTarget(null)} className="flex-1 rounded-xl border border-slate-200 py-3 font-semibold">유지하기</button><button type="button" disabled={loading} onClick={handleDelete} className="flex-1 rounded-xl bg-rose-600 py-3 font-semibold text-white">{loading ? '삭제 중…' : '삭제하기'}</button></div>
+      </Modal>
+      <Modal open={!!historyTarget} id="history-edit" title="순자산 기록 수정" description={`${historyTarget?.recordedDate || ''}에 저장된 총액만 수정합니다. 개별 자산 금액은 바뀌지 않습니다.`} busy={loading} onClose={() => setHistoryTarget(null)}>
+        <form onSubmit={handleHistoryUpdate} className="space-y-4">
+          <div><label htmlFor="history-amount" className="block text-sm font-semibold mb-2">순자산 총액 (원)</label><input id="history-amount" data-modal-focus required type="number" step="1" min={-Number.MAX_SAFE_INTEGER} max={Number.MAX_SAFE_INTEGER} value={historyAmount} disabled={loading} onChange={event => setHistoryAmount(event.target.value)} className="w-full rounded-xl border border-slate-200 p-3" /></div>
+          {dialogError && <p role="alert" className="text-sm text-rose-700">{dialogError}</p>}
+          <div className="flex gap-3"><button type="button" disabled={loading} onClick={() => setHistoryTarget(null)} className="rounded-xl border border-slate-200 px-5 py-3 font-semibold">취소</button><button type="submit" disabled={loading} className="primary-action flex-1">{loading ? '저장 중…' : '기록 저장'}</button></div>
+        </form>
+      </Modal>
     </div>
   );
 };

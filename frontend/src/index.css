@@ -51,6 +51,11 @@
   .asset-search span { @apply text-xs whitespace-nowrap; }
   .asset-row > div { min-width: 0; }
   .asset-row button { min-width: 40px; min-height: 40px; }
+  .app-dialog { max-height: calc(100dvh - 2rem); }
+  .app-dialog::backdrop { background: rgb(15 23 42 / 55%); backdrop-filter: blur(3px); }
+  .dashboard-switcher { @apply grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/60 p-1; }
+  .dashboard-switcher button { @apply flex items-center justify-center gap-2 rounded-xl px-2 py-3 text-sm font-semibold text-slate-600; }
+  .dashboard-switcher button[aria-pressed=true] { @apply bg-white text-blue-700 shadow-sm; }
 }
 @media (max-width: 767px) {
   .nav-tabs { order: 3; width: 100%; }
