@@ -56,6 +56,13 @@
   .dashboard-switcher { @apply grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/60 p-1; }
   .dashboard-switcher button { @apply flex items-center justify-center gap-2 rounded-xl px-2 py-3 text-sm font-semibold text-slate-600; }
   .dashboard-switcher button[aria-pressed=true] { @apply bg-white text-blue-700 shadow-sm; }
+  .housing-panel { @apply min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5; }
+  .housing-field { @apply block min-h-11 w-full min-w-0 scroll-mt-48 rounded-xl border border-slate-300 bg-white px-3 py-2 tabular-nums text-slate-900 disabled:bg-slate-100; }
+  .housing-field[aria-invalid=true] { @apply border-rose-500; }
+  .housing-action { @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50; }
+  .housing-planner :is(button, input, summary) { scroll-margin-block: 11rem 2rem; }
+  .housing-planner { overflow-wrap: anywhere; word-break: keep-all; }
+  .housing-planner input[type=date] { min-width: 0; max-width: 100%; }
 }
 @media (max-width: 767px) {
   .nav-tabs { order: 3; width: 100%; }

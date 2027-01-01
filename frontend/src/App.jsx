@@ -4,7 +4,7 @@ import SpendingPlanView from './components/SpendingPlanView';
 import HousingPlanView from './components/HousingPlanView';
 import DashboardSummary from './components/DashboardSummary';
 import NextPaymentCard from './components/NextPaymentCard';
-import { readHousingPlan } from './utils/housingFunding';
+import { readHousingPlanner } from './utils/housingPlanStorage';
 import AssetForm, { emptyAssetForm } from './components/AssetForm';
 import ExchangeRates from './components/ExchangeRates';
 import AssetTrend from './components/AssetTrend';
@@ -39,7 +39,7 @@ const App = () => {
     rates, rateLoading, rateError, refreshRates,
   } = useAssets({ enabled: isAuthenticated });
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [housingPlan, setHousingPlan] = useState(readHousingPlan);
+  const [housingPlan, setHousingPlan] = useState(readHousingPlanner);
   const [dashboardView, setDashboardView] = useState('overview');
   const [filters, setFilters] = useState(defaultFilters);
   const [notice, setNotice] = useState(null);
@@ -175,7 +175,7 @@ const App = () => {
     setHistoryTarget(null);
     setDialogError('');
     setActiveTab('dashboard');
-    setHousingPlan(readHousingPlan());
+    setHousingPlan(readHousingPlanner());
     window.scrollTo({ top: 0 });
   };
 
@@ -232,7 +232,11 @@ const App = () => {
       </nav>
       <div id="main-content" tabIndex={-1}>
         {activeTab === 'spending' && <div className="pt-8 px-4 sm:px-6"><SpendingPlanView /></div>}
-        {activeTab === 'housing' && <HousingPlanView plan={housingPlan} setPlan={setHousingPlan} />}
+        {activeTab === 'housing' && <HousingPlanView
+          planner={housingPlan} setPlanner={setHousingPlan} assets={assets}
+          assetStatus={fetchError ? 'error' : !lastUpdatedAt ? 'loading' : 'ready'}
+          refreshAssets={refreshAssets} fetching={fetching}
+        />}
         <main hidden={activeTab !== 'dashboard'} className="max-w-6xl mx-auto px-4 sm:px-6 mt-5 sm:mt-8 space-y-4 sm:space-y-5">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="text-2xl font-bold tracking-tight sm:text-3xl">자산 현황</h2><p className="mt-1 text-xs text-slate-600 sm:text-sm">보유 자산과 납부 일정을 한눈에</p></div>

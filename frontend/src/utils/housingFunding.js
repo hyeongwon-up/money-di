@@ -14,7 +14,7 @@ export function readHousingPlan() {
 }
 
 // Inputs are in 만원. Convert to whole won before performing arithmetic.
-function parseMoney(value) {
+export function parseMoney(value) {
   const raw = value.trim();
   if (!/^\d{1,11}(?:\.\d{1,4})?$/.test(raw)) return null;
   const [whole, fraction = ''] = raw.split('.');
